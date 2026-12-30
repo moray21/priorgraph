@@ -1,16 +1,56 @@
 # アルゴリズム仕様（`specs/algorithm.md`）
 
-PriorGraph の DAG 検証・予習ルート算出に関する公開仕様の正本です。
+PriorGraph の DAG 正規化・既知枝刈り・予習ルート算出に関する公開仕様の正本です。
 
-## 1. 学習ルート算出（トポロジカルソート）
+- 実装箇所: `src/domain/dag.ts`（純粋ドメイン層。`./schema` からの型参照のみ）
+- 決定論性: 文字列の比較はロケール非依存の UTF-16 コード単位比較、浮動小数点重みの比較は許容幅 `1e-12` を用いて、入力配列の並び順に依存しない結果を返す。
 
-- 実装箇所: `src/domain/studyOrder.ts`（`buildStudyOrder`）
-- 方式: Kahn のアルゴリズム（入次数 0 のノードから順にキューで処理）
-- 循環依存検知: 処理済みノード数が全ノード数と一致しない場合は循環依存とみなし例外を送出する。
-- 未登録の前提ノード参照: 対象ノード集合に含まれない ID は現段階では無視する。
+## 1. 閉路除去（`removeCycles`）
 
-## 2. 今後の拡張項目（予定）
+- **方式**: 反復版 Tarjan 法による強連結成分分解（SCC）＋非自明 SCC（頂点数 2 以上）への重み付き Eades-Lin-Smyth Greedy FAS＋極小 FAS 復元パス。
+- **自己ループ**: `source === target` のエッジは長さ 1 の閉路として除去し `removedEdges` に含める。
+- **未登録参照エッジ**: `nodes` に存在しない `source` / `target` を参照するエッジは無視する。
+- **SCC 境界の保護**: 異なる SCC 間を結ぶブリッジエッジは閉路に関与しないため、重みが低くても無条件に保持する。
+- **頂点選択基準（非自明 SCC 内）**:
+  1. 整数出次数 `outCount === 0` のシンクを ID 昇順で除去して末尾側（`s2`）へ追加
+  2. 整数入次数 `inCount === 0` のソースを ID 昇順で除去して先頭側（`s1`）へ追加
+  3. 残存時は `outWeight - inWeight` 降順 → `outCount - inCount` 降順 → `outWeight` 降順 → ID 昇順で選択し `s1` へ追加
+- **極小 FAS 復元パス**: 逆向きエッジ候補を `weight` 降順 → ID 昇順で走査し、再追加しても閉路を作らないエッジを復元する。これにより、最終的に残った `removedEdges` のどの 1 本を戻しても閉路が生じる極小性を満たす。
+- **入出力**: `{ edges, removedEdges }` を入力相対順で返す。重複ノード ID は例外を送出する。
 
-- 目標ノードを指定したサブグラフ抽出（必要な前提知識のみに絞り込む）
-- 習得済みノードを除外した最短予習ルートの算出
-- 難易度・推定学習時間による優先度付け（安定ソート / ヒューリスティック）
+## 2. 推移簡約（`transitiveReduction`）
+
+- **方式**: 多重平行エッジの代表化 → Kahn 法トポロジカルソート → `BigInt` ビットマスク DP による長さ 2 以上の間接到達集合算出。
+- **多重平行エッジ**: 同一 `(source, target)` が複数ある場合、`weight` 最大 → ID 昇順の 1 本を代表として残し、その他を `removedEdges` に含める。
+- **冗長判定**: 代表エッジ `(u -> v)` が長さ 2 以上の別経路で到達可能であれば `removedEdges` に含める。
+- **異常系**: 未登録参照エッジは無視する。循環依存・自己ループ・重複ノード ID を含む場合は例外を送出する。
+- **一括正規化（`normalizeDag`）**: `removeCycles` → `transitiveReduction` を順に適用し、`{ edges, removedCycleEdges, removedTransitiveEdges }` を返す。
+
+## 3. 到達目標からの逆方向 BFS 既知枝刈り（`pruneKnownByReverseBfs`）
+
+- **探索規則**: `targetNodeId` が `nodes` に存在し未既知の場合に、`targetNodeId` を深さ `0` として前提方向（`target -> source`）へ BFS 探索する。
+- **枝刈り条件**: 既知集合 `knownIds` に含まれるノードに到達した時点でその枝の探索を打ち切る。
+- **ダイヤモンド合流**: 片側のみ既知でも、別経路が未学習であれば共通前提ノードは未学習のまま `activeNodeIds` に残り、迂回経路側の最短ホップ数へ `depths` が再計算される。両側とも既知になった場合は共通前提が到達不能となり `pruned` になる。
+- **全既知・目標既知・不在・孤立ノード**:
+  - 目標ノードが既知（全既知を含む）または `nodes` に不在の場合は `activeNodeIds`・`activeEdges`・`depths` を空にする。
+  - 目標から逆方向に到達できない孤立ノード・逆向きエッジ先・非連結成分は `pruned`（既知なら `known`）に分類する。
+- **UI 4 状態分類（`nodeStatuses`）**:
+  - `known`: `nodes` に含まれかつ `knownIds` に含まれるノード
+  - `target`: `activeNodeIds` に含まれる目標ノード
+  - `unlearned`: `activeNodeIds` に含まれる目標以外のノード
+  - `pruned`: 上記以外（既知による到達遮断または目標と非連結）
+
+## 4. 決定論的タイブレーク付き Kahn 法トポロジカルソート（`kahnTopologicalSort`）
+
+- **優先度付きキュー**: 最小バイナリヒープを使用し、入次数 `0` のノードから以下の優先順で取り出す。
+  1. `depths` 降順（未指定時は `-1` 扱い）
+  2. 出次数（`outDegree`）降順
+  3. ノード ID 昇順（UTF-16 コード単位）
+- **重複エッジ・自己ループ**: 同一 `(source, target)` は 1 本に正規化して入次数・出次数を集計する。自己ループは入次数に加算し、後段で循環依存として確実に検知する。
+- **異常系**: 処理済みノード数が全ノード数と一致しない場合（循環依存・自己ループ）および重複ノード ID は例外を送出する。
+- **統合関数（`buildStudyPlan`）**: `pruneKnownByReverseBfs` の結果（`activeNodes`, `activeEdges`, `depths`）へ `kahnTopologicalSort` を適用し、4 状態・深さ・`studyOrder` をまとめて返す。
+
+## 5. 想定利用フロー
+
+1. 外部抽出・手動編集で得たグラフに対し `normalizeDag(nodes, edges)` を適用して正規化 DAG を得る。
+2. 既知辞書変更・目標切替時に `buildStudyPlan({ nodes, edges, targetNodeId, knownIds })` を呼び出し、UI 4 状態・深さ・最短予習順序を再計算する。

@@ -1,0 +1,56 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "unicorn"],
+  "rules": {
+    "no-unused-vars": "error",
+    "no-console": ["warn", { "allow": ["warn", "error"] }]
+  },
+  "overrides": [
+    {
+      "files": ["src/domain/**/*.ts", "src/domain/**/*.tsx"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "react",
+                  "react-dom",
+                  "react/*",
+                  "dexie",
+                  "dexie/*",
+                  "zustand",
+                  "zustand/*",
+                  "@xyflow/react",
+                  "@xyflow/react/*",
+                  "@/ui/*",
+                  "@/app/*",
+                  "@/infra/*",
+                  "@/store/*",
+                  "@/adapters/*",
+                  "@/workers/*",
+                  "../ui/*",
+                  "../app/*",
+                  "../infra/*",
+                  "../store/*",
+                  "../adapters/*",
+                  "../workers/*",
+                  "../../ui/*",
+                  "../../app/*",
+                  "../../infra/*",
+                  "../../store/*",
+                  "../../adapters/*",
+                  "../../workers/*",
+                  "node:*"
+                ],
+                "message": "src/domain/ は純粋なドメイン層です。React や上位層・I/O 依存のインポートは禁止されています。"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "ignorePatterns": ["dist", "node_modules", "coverage", ".agents/skills"]
+}

@@ -1,0 +1,22 @@
+# 依存関係・ビルド成果物
+node_modules/
+dist/
+dist-ssr/
+coverage/
+
+# 環境変数・秘密情報
+.env
+.env.*
+!.env.example
+
+# ローカル専用設定・設計メモ
+AGENTS.local.md
+design/
+
+# エディタ・OS
+.DS_Store
+*.log
+*.local
+.vscode/*
+!.vscode/extensions.json
+.idea/

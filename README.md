@@ -2,7 +2,6 @@
 
 論文・技術書の前提知識を DAG 化し、予習ルートを作るツール
 
-
 ## 技術スタック
 
 - **Node.js**: 26（`.nvmrc`）
@@ -10,13 +9,11 @@
 - **Lint / Format**: `oxlint` / `oxfmt`
 - **Test**: Vitest
 
-
 ## セットアップ
 
 ```bash
 bash .agents/install.sh
 ```
-
 
 ## よく使うコマンド
 
@@ -29,7 +26,6 @@ bash .agents/install.sh
 | `npm run typecheck` | `tsc --noEmit` で型チェック                               |
 | `npm test`          | Vitest でユニットテストを実行                             |
 | `npm run build`     | 本番ビルドを実行                                          |
-
 
 ## ディレクトリ構成
 

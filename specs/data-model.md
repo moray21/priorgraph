@@ -1,22 +1,117 @@
 # データモデル仕様（`specs/data-model.md`）
 
-PriorGraph で扱う前提知識グラフ・学習状態の公開仕様の正本です。
+PriorGraph で扱う前提知識グラフ・既知状態・ローカル永続化・同期データの公開仕様の正本です。
 
-## 1. コアエンティティ
+## 1. 設計方針
 
-### `KnowledgeNode`
+- **Local-First**: すべてのユーザー操作はブラウザ内の IndexedDB（Dexie.js / DB 名 `priorgraph_db`）へ即時反映し、UI スレッドをブロックしない。
+- **既知状態の SSOT**: 個別マップ（`PriorGraph`）内に既知フラグを持たず、マップ横断の既知辞書（`KnownConcept`）を唯一の真実（Single Source of Truth）とする。
+- **スキーマ検証とバージョン管理**: 永続化データおよび同期 JSON は `src/domain/schema.ts` の Zod スキーマで実行時検証し、トップレベルに `schemaVersion`（現行値: `1`）を保持する。
 
-| フィールド      | 型         | 説明                               |
-| :-------------- | :--------- | :--------------------------------- |
-| `id`            | `string`   | ノードを一意に識別する ID          |
-| `title`         | `string`   | 前提知識・トピックの表示名         |
-| `prerequisites` | `string[]` | 先に学ぶ必要があるノード ID の配列 |
+## 2. 4段階 Canonical ID 正規化ルール
 
-## 2. 不変条件
+`src/domain/canonicalId.ts`（`resolveCanonicalId`）は、マップ横断・日英横断での名寄せのため、上位から順に次の4段階で概念 ID を解決する。
+
+| 優先度      | 形式                       | 適用対象・ルール                                                                                                                                                                                             | 例                     |
+| :---------- | :------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------- |
+| 1（最優先） | `wd:Q<digits>`             | Wikidata QID（生 ID・`wd:` 付き・Wikidata URL 形式を受理）。一般概念ノードの統一 ID。                                                                                                                        | `wd:Q1039404`          |
+| 2           | `openalex:W<digits>`       | OpenAlex Work ID（生 ID・`openalex:` 付き・OpenAlex URL 形式を受理）。論文ノード用。                                                                                                                         | `openalex:W2626778328` |
+| 3           | `wiki:<lang>:<title>`      | QID 未取得時の Wikipedia フォールバック。`<lang>` は `[a-z]{2,12}(?:-[a-z]+)*`、`<title>` は前後トリム・連続空白を `_` へ置換（空白のみ不可）。                                                              | `wiki:zh-yue:線性代數` |
+| 4           | `custom:<normalized_slug>` | 外部 DB 未ヒット語や手動追加ノード用。NFKC 正規化・小文字化・Unicode 文字（`[\p{L}\p{N}_-]+`）許容。記号・絵文字のみで空になる場合は FNV-1a 32bit 決定論的ハッシュ（`custom:hash_<8hex>`）へフォールバック。 | `custom:自己注意機構`  |
+
+- **ID 昇格時の参照整合**: `wiki:` / `custom:` から `wd:Q<digits>` へ後から昇格する場合は、旧 ID を `KnownConcept.aliases` に保持し、`knownStore` 側の逆引きマップで既存マップとの既知判定を透過解決する。
+
+## 3. コアエンティティと Zod スキーマ（`src/domain/schema.ts`）
+
+- **`SCHEMA_VERSION`**: `1`
+- **`HttpUrlSchema`**: `http:` / `https:` スキームのみ許可する URL（XSS 対策、`localhost` 許容）。
+- **`IsoDateTimeSchema`**: ISO 8601 UTC（`Z` 終端・秒以上）の日時文字列。
+- **`CanonicalIdSchema`**: 上記4段階形式を `/u` フラグ付き正規表現で検証。
+
+### `KnownConcept`
+
+| フィールド    | 型                            | 説明                                                  |
+| :------------ | :---------------------------- | :---------------------------------------------------- |
+| `canonicalId` | `CanonicalId`                 | 正規化済みの一意な概念 ID                             |
+| `label`       | `string`                      | UI 表示用の代表名（1文字以上）                        |
+| `aliases`     | `string[]`                    | 別名・他言語表記・昇格前の旧 ID                       |
+| `status`      | `"known"`                     | 習得ステータス（v0.1 は `"known"` 単一運用）          |
+| `updatedAt`   | `string`                      | 最終更新日時（ISO 8601 UTC、LWW 判定キー）            |
+| `deletedAt`   | `string \| null \| undefined` | 未学習化・削除時の論理削除タイムスタンプ（tombstone） |
+
+### `PriorGraph`
+
+| フィールド      | 型                                            | 説明                                                                                                                                                                |
+| :-------------- | :-------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `schemaVersion` | `1`                                           | スキーマバージョン（固定値 `1`）                                                                                                                                    |
+| `id`            | `string`                                      | マップ ID（UUID）                                                                                                                                                   |
+| `title`         | `string`                                      | マップ表示名（1文字以上）                                                                                                                                           |
+| `mode`          | `"concept" \| "paper" \| "article" \| "book"` | 生成モード（4モード対応）                                                                                                                                           |
+| `sourceMeta`    | `SourceMeta`                                  | `inputType`（`keyword` / `doi` / `arxiv` / `url` / `pdf` / `text` / `toc`）、任意の `rawInput`, `url`（`http:` / `https:` 限定）, `doi`, `authors`, `publishedYear` |
+| `targetNodeId`  | `CanonicalId`                                 | 到達目標ノードの `canonicalId`                                                                                                                                      |
+| `nodes`         | `ConceptNode[]`                               | マップを構成する概念ノード配列                                                                                                                                      |
+| `edges`         | `PrerequisiteEdge[]`                          | 前提依存関係を表す有向エッジ配列                                                                                                                                    |
+| `pinned`        | `boolean`                                     | 履歴サイドバーでのピン留め状態                                                                                                                                      |
+| `createdAt`     | `string`                                      | 作成日時（ISO 8601 UTC）                                                                                                                                            |
+| `updatedAt`     | `string`                                      | 最終更新日時（ISO 8601 UTC、LWW 判定キー）                                                                                                                          |
+| `deletedAt`     | `string \| null \| undefined`                 | 論理削除タイムスタンプ                                                                                                                                              |
+
+### `ConceptNode`
+
+| フィールド     | 型                    | 説明                                                                            |
+| :------------- | :-------------------- | :------------------------------------------------------------------------------ |
+| `id`           | `CanonicalId`         | ノードの `canonicalId`                                                          |
+| `label`        | `string`              | ノード表示名（1文字以上）                                                       |
+| `summary`      | `string`              | 概念の短い要約                                                                  |
+| `whyNeeded`    | `string`              | 目標達成に必要な理由                                                            |
+| `formulaLatex` | `string \| undefined` | KaTeX 描画用の数式文字列（任意）                                                |
+| `sourceUrl`    | `string \| undefined` | 参照 URL（任意、`http:` / `https:` 限定）                                       |
+| `depth`        | `number \| undefined` | 目標からの参考ホップ数（0以上の整数・任意。表示/ソート時は逆方向 BFS で再計算） |
+| `expanded`     | `boolean`             | 遅延展開済みフラグ                                                              |
+| `isTarget`     | `boolean`             | 到達目標ノードフラグ                                                            |
+
+### `PrerequisiteEdge`
+
+| フィールド | 型                                                | 説明                                        |
+| :--------- | :------------------------------------------------ | :------------------------------------------ |
+| `id`       | `string`                                          | 一意エッジ ID（例: `${source}->${target}`） |
+| `source`   | `CanonicalId`                                     | 前提ノード ID（先に学ぶ概念）               |
+| `target`   | `CanonicalId`                                     | 依存先ノード ID（後から学ぶ概念）           |
+| `weight`   | `number`                                          | 前提確信度（`0.0` 〜 `1.0`）                |
+| `evidence` | `"refd" \| "citation" \| "toc_order" \| "manual"` | 依存関係の根拠種別                          |
+| `reason`   | `string \| undefined`                             | エッジの根拠メモ（任意）                    |
+
+### `ApiCacheEntry`
+
+| フィールド  | 型                          | 説明                                        |
+| :---------- | :-------------------------- | :------------------------------------------ |
+| `key`       | `string`                    | キャッシュキー（1文字以上）                 |
+| `provider`  | `"openalex" \| "wikipedia"` | 外部 API プロバイダ識別子                   |
+| `payload`   | `unknown`                   | 取得したレスポンス JSON                     |
+| `fetchedAt` | `string`                    | 取得日時（ISO 8601 UTC）                    |
+| `expiresAt` | `string`                    | 有効期限日時（ISO 8601 UTC、既定 TTL 14日） |
+
+### `DriveKnownConceptsFile`
+
+- `schemaVersion`: `1`
+- `updatedAt`: ISO 8601 UTC 日時文字列
+- `items`: `Record<CanonicalId, KnownConcept>`（キー・値ともに Zod で厳密検証）
+
+## 4. IndexedDB（Dexie.js / `src/store/db.ts`）
+
+同一オリジン上の他アプリとの名前衝突を防ぐため、データベース名は `priorgraph_db` 固定とする。
+
+| テーブル名      | スキーマ定義                      | 主な用途・運用契約                                                                                                                                                        |
+| :-------------- | :-------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `knownConcepts` | `&canonicalId, updatedAt, status` | 既知辞書ストア。`updatedAt` による差分抽出、`deletedAt` tombstone 保持。                                                                                                  |
+| `graphs`        | `&id, updatedAt, mode, pinned`    | 学習マップストア。履歴一覧・検索では `deletedAt == null` でフィルタ（`listActiveGraphs`）。                                                                               |
+| `apiCache`      | `&key, expiresAt`                 | 端末ローカル専用 API キャッシュ。既定 TTL は14日。`purgeExpiredApiCache` で `expiresAt < now` を削除。                                                                    |
+| `syncState`     | `&key`                            | 単一同期メタデータ（主キー `"singleton"`）。`lastSyncAt`, `driveFolderId`, `knownFileId`, `graphFileMap`, `remoteModifiedTimeMap`, `dirtyKnown`, `dirtyGraphIds` を保持。 |
+
+- IndexedDB は boolean 値をインデックスキーとして直接検索できないため、`pinned` による絞り込みは `.filter()` を使用する。
+
+## 5. 不変条件・移行注記
 
 - グラフは有向非巡回グラフ（DAG）であり、循環依存を含んではならない。
-- `KnowledgeNode` の定義は `src/domain/` に置き、UI・永続化層に依存させない。
-
-## 3. 永続化・シリアライズ（予定）
-
-- ローカルストレージ / JSON インポート・エクスポート時のスキーマとバージョニング方針をここに追記する。
+- スキーマおよび正規化ヘルパーは `src/domain/` に配置し、React・永続化層・I/O 依存を持たせない。
+- `src/domain/studyOrder.ts` の暫定型 `KnowledgeNode` は既存テスト互換のため残しており、DAG アルゴリズム実装時に統合予定。

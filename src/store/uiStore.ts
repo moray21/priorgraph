@@ -1,0 +1,142 @@
+import { create } from "zustand";
+import type { CanonicalId } from "../domain/schema";
+
+/** 右側フルハイトパネルの排他状態 */
+export type RightPanelMode = "closed" | "history" | "nodeDetail";
+
+/** 履歴パネル内のタブ */
+export type HistoryPanelTab = "graphs" | "known";
+
+/** トースト通知の種別 */
+export type UiToastVariant = "info" | "success" | "warning" | "error";
+
+/** トースト通知データ */
+export interface UiToast {
+  id: string;
+  message: string;
+  variant: UiToastVariant;
+  actionLabel?: string;
+  actionType?: "undo";
+}
+
+/** UI 状態管理ストアの型 */
+export interface UiStoreState {
+  rightPanel: RightPanelMode;
+  selectedNodeId: CanonicalId | null;
+  historyTab: HistoryPanelTab;
+  historySearchQuery: string;
+  knownSearchQuery: string;
+  isNewMapModalOpen: boolean;
+  toast: UiToast | null;
+
+  openHistoryPanel: (tab?: HistoryPanelTab) => void;
+  toggleHistoryPanel: () => void;
+  selectNode: (nodeId: CanonicalId | null) => void;
+  closeRightPanel: () => void;
+  setHistoryTab: (tab: HistoryPanelTab) => void;
+  setHistorySearchQuery: (query: string) => void;
+  setKnownSearchQuery: (query: string) => void;
+  openNewMapModal: () => void;
+  closeNewMapModal: () => void;
+  showToast: (toast: UiToast) => void;
+  dismissToast: (id?: string) => void;
+  reset: () => void;
+}
+
+function getInitialUiSlice() {
+  return {
+    rightPanel: "closed" as RightPanelMode,
+    selectedNodeId: null as CanonicalId | null,
+    historyTab: "graphs" as HistoryPanelTab,
+    historySearchQuery: "",
+    knownSearchQuery: "",
+    isNewMapModalOpen: false,
+    toast: null as UiToast | null,
+  };
+}
+
+/**
+ * 右側パネル排他状態・検索クエリ・モーダル・トーストを管理する UI ストア。
+ * 「過去履歴・既知辞書」と「ノード詳細」が同時表示されない不変条件を保持する。
+ */
+export const useUiStore = create<UiStoreState>((set) => ({
+  ...getInitialUiSlice(),
+
+  openHistoryPanel(tab?: HistoryPanelTab): void {
+    set((state) => ({
+      rightPanel: "history",
+      selectedNodeId: null,
+      historyTab: tab ?? state.historyTab,
+    }));
+  },
+
+  toggleHistoryPanel(): void {
+    set((state) =>
+      state.rightPanel === "history"
+        ? { rightPanel: "closed", selectedNodeId: null }
+        : { rightPanel: "history", selectedNodeId: null },
+    );
+  },
+
+  selectNode(nodeId: CanonicalId | null): void {
+    if (nodeId !== null) {
+      set({
+        selectedNodeId: nodeId,
+        rightPanel: "nodeDetail",
+      });
+      return;
+    }
+
+    set((state) => ({
+      selectedNodeId: null,
+      rightPanel: state.rightPanel === "nodeDetail" ? "closed" : state.rightPanel,
+    }));
+  },
+
+  closeRightPanel(): void {
+    set({
+      rightPanel: "closed",
+      selectedNodeId: null,
+    });
+  },
+
+  setHistoryTab(tab: HistoryPanelTab): void {
+    set({ historyTab: tab });
+  },
+
+  setHistorySearchQuery(query: string): void {
+    set({ historySearchQuery: query });
+  },
+
+  setKnownSearchQuery(query: string): void {
+    set({ knownSearchQuery: query });
+  },
+
+  openNewMapModal(): void {
+    set({ isNewMapModalOpen: true });
+  },
+
+  closeNewMapModal(): void {
+    set({ isNewMapModalOpen: false });
+  },
+
+  showToast(toast: UiToast): void {
+    set({ toast });
+  },
+
+  dismissToast(id?: string): void {
+    set((state) => {
+      if (state.toast === null) {
+        return state;
+      }
+      if (id !== undefined && state.toast.id !== id) {
+        return state;
+      }
+      return { toast: null };
+    });
+  },
+
+  reset(): void {
+    set(getInitialUiSlice());
+  },
+}));

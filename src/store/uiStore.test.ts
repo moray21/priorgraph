@@ -1,0 +1,77 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { useUiStore } from "./uiStore";
+
+describe("useUiStore", () => {
+  beforeEach(() => {
+    useUiStore.getState().reset();
+  });
+
+  it("右側パネルの履歴とノード詳細が排他切替される", () => {
+    expect(useUiStore.getState().rightPanel).toBe("closed");
+    expect(useUiStore.getState().selectedNodeId).toBeNull();
+
+    useUiStore.getState().openHistoryPanel("known");
+    expect(useUiStore.getState().rightPanel).toBe("history");
+    expect(useUiStore.getState().historyTab).toBe("known");
+    expect(useUiStore.getState().selectedNodeId).toBeNull();
+
+    // ノード選択時は履歴パネルが閉じ、ノード詳細へ切り替わる
+    useUiStore.getState().selectNode("wd:Q1039404");
+    expect(useUiStore.getState().rightPanel).toBe("nodeDetail");
+    expect(useUiStore.getState().selectedNodeId).toBe("wd:Q1039404");
+
+    // 履歴トグル時は選択ノードが解除され、履歴パネルへ切り替わる
+    useUiStore.getState().toggleHistoryPanel();
+    expect(useUiStore.getState().rightPanel).toBe("history");
+    expect(useUiStore.getState().selectedNodeId).toBeNull();
+
+    // 再度履歴トグルすると閉じる
+    useUiStore.getState().toggleHistoryPanel();
+    expect(useUiStore.getState().rightPanel).toBe("closed");
+  });
+
+  it("selectNode(null) はノード詳細表示中のみパネルを閉じる", () => {
+    useUiStore.getState().openHistoryPanel("graphs");
+    useUiStore.getState().selectNode(null);
+    expect(useUiStore.getState().rightPanel).toBe("history");
+
+    useUiStore.getState().selectNode("custom:線形代数");
+    expect(useUiStore.getState().rightPanel).toBe("nodeDetail");
+
+    useUiStore.getState().selectNode(null);
+    expect(useUiStore.getState().rightPanel).toBe("closed");
+    expect(useUiStore.getState().selectedNodeId).toBeNull();
+
+    useUiStore.getState().openHistoryPanel();
+    useUiStore.getState().closeRightPanel();
+    expect(useUiStore.getState().rightPanel).toBe("closed");
+  });
+
+  it("検索クエリ・モーダル・トーストの状態更新が動作する", () => {
+    useUiStore.getState().setHistorySearchQuery("Transformer");
+    useUiStore.getState().setKnownSearchQuery("線形");
+    useUiStore.getState().openNewMapModal();
+    useUiStore.getState().showToast({
+      id: "toast-1",
+      message: "既知にしました",
+      variant: "info",
+      actionLabel: "元に戻す",
+      actionType: "undo",
+    });
+
+    expect(useUiStore.getState().historySearchQuery).toBe("Transformer");
+    expect(useUiStore.getState().knownSearchQuery).toBe("線形");
+    expect(useUiStore.getState().isNewMapModalOpen).toBe(true);
+    expect(useUiStore.getState().toast?.id).toBe("toast-1");
+
+    // 別 ID の dismiss では消えない
+    useUiStore.getState().dismissToast("other");
+    expect(useUiStore.getState().toast?.id).toBe("toast-1");
+
+    useUiStore.getState().dismissToast("toast-1");
+    expect(useUiStore.getState().toast).toBeNull();
+
+    useUiStore.getState().closeNewMapModal();
+    expect(useUiStore.getState().isNewMapModalOpen).toBe(false);
+  });
+});

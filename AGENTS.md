@@ -11,7 +11,7 @@
 - `.env*` や認証情報を含む隠しファイル・ディレクトリは、ユーザーから明示的な指示・許可がない限り変更・コミットしない
 - Git 管理対象外のファイル・ディレクトリは、ユーザーから明示的な指示・許可がない限り参照・変更しない
   - ただし、`design` ディレクトリは自由に作成・編集・参照してよい
-- **層依存ルール**: `src/domain/` は純粋なドメイン層とし、React・上位層（`src/ui/`, `src/app/`, `src/infra/`）・Node.js I/O モジュール（`node:*`）への依存を禁止する（`.oxlintrc.json` の `no-restricted-imports` で自動強制する）
+- **層依存ルール**: `src/domain/` は純粋なドメイン層とし、React・状態管理/永続化/描画ライブラリ（`dexie`, `zustand`, `@xyflow/react` 等）・上位層（`src/ui/`, `src/app/`, `src/infra/`, `src/store/`, `src/adapters/`, `src/workers/`）・Node.js I/O モジュール（`node:*`）への依存を禁止する（`.oxlintrc.json` の `no-restricted-imports` で自動強制する）
 
 ## Commands
 

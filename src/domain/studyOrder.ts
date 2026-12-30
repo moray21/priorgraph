@@ -15,6 +15,9 @@ export function buildStudyOrder(nodes: KnowledgeNode[]): string[] {
   const dependents = new Map<string, string[]>();
 
   for (const node of nodes) {
+    if (inDegree.has(node.id)) {
+      throw new Error(`ノード ID が重複しています: ${node.id}`);
+    }
     inDegree.set(node.id, 0);
     dependents.set(node.id, []);
   }
@@ -39,7 +42,7 @@ export function buildStudyOrder(nodes: KnowledgeNode[]): string[] {
   const orderedIds: string[] = [];
   while (queue.length > 0) {
     const currentId = queue.shift();
-    if (!currentId) {
+    if (currentId === undefined) {
       break;
     }
     orderedIds.push(currentId);

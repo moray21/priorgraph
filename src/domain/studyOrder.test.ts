@@ -20,4 +20,13 @@ describe("buildStudyOrder", () => {
 
     expect(() => buildStudyOrder(cyclicNodes)).toThrow("循環依存");
   });
+
+  it("ノード ID が重複している場合は例外を送出する", () => {
+    const duplicateNodes = [
+      { id: "a", title: "A1", prerequisites: [] },
+      { id: "a", title: "A2", prerequisites: [] },
+    ];
+
+    expect(() => buildStudyOrder(duplicateNodes)).toThrow("重複");
+  });
 });

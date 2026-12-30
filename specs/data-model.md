@@ -114,4 +114,4 @@ PriorGraph で扱う前提知識グラフ・既知状態・ローカル永続化
 
 - グラフは有向非巡回グラフ（DAG）であり、循環依存を含んではならない。
 - スキーマおよび正規化ヘルパーは `src/domain/` に配置し、React・永続化層・I/O 依存を持たせない。
-- `src/domain/studyOrder.ts` の暫定型 `KnowledgeNode` は既存テスト互換のため残しており、DAG アルゴリズム実装時に統合予定。
+- 暫定ファイル `src/domain/studyOrder.ts`（`KnowledgeNode`）は `src/domain/dag.ts` へ統合廃止済みであり、DAG アルゴリズムは `ConceptNode` / `PrerequisiteEdge` を直接扱う。

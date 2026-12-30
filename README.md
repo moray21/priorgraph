@@ -33,3 +33,9 @@ bash .agents/install.sh
 - `src/ui/`: UI コンポーネント
 - `specs/`: 公開仕様の正本（[`ui.md`](specs/ui.md), [`data-model.md`](specs/data-model.md), [`algorithm.md`](specs/algorithm.md)）
 - `AGENTS.md`: エージェント運用・開発ルール（個人環境依存の記述は `.gitignore` 対象の `AGENTS.local.md` へ分離）
+
+## 環境変数・デプロイ
+
+- ベースパスは `/priorgraph/` です（`npm run dev` では `http://localhost:5173/priorgraph/` で配信されます）。
+- 環境変数 `VITE_GOOGLE_CLIENT_ID`（Google Identity Services OAuth クライアント ID）は、ローカル開発では `.env.example` を参照して `.env.local` 等に設定してください。本番デプロイでは GitHub リポジトリの `Settings > Secrets and variables > Actions > Variables` で設定します（未設定のままでもビルド・公開できます）。
+- `main` ブランチへの push で `.github/workflows/deploy-pages.yml` が実行され、`dist/` が GitHub Pages（`https://moray21.github.io/priorgraph/`）へ自動デプロイされます。

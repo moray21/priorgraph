@@ -282,6 +282,7 @@ export function HistoryKnownPanel({ onClose, onAnnounce }: HistoryKnownPanelProp
           type="button"
           role="tab"
           aria-selected={historyTab === "graphs"}
+          aria-controls="history-tabpanel-graphs"
           tabIndex={historyTab === "graphs" ? 0 : -1}
           onClick={() => setHistoryTab("graphs")}
           className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 px-2 py-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-600 ${
@@ -302,6 +303,7 @@ export function HistoryKnownPanel({ onClose, onAnnounce }: HistoryKnownPanelProp
           type="button"
           role="tab"
           aria-selected={historyTab === "known"}
+          aria-controls="history-tabpanel-known"
           tabIndex={historyTab === "known" ? 0 : -1}
           onClick={() => setHistoryTab("known")}
           className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 px-2 py-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-600 ${
@@ -318,6 +320,7 @@ export function HistoryKnownPanel({ onClose, onAnnounce }: HistoryKnownPanelProp
       </div>
 
       <div
+        id="history-tabpanel-graphs"
         role="tabpanel"
         aria-labelledby="history-tab-graphs"
         hidden={historyTab !== "graphs"}
@@ -427,6 +430,7 @@ export function HistoryKnownPanel({ onClose, onAnnounce }: HistoryKnownPanelProp
       </div>
 
       <div
+        id="history-tabpanel-known"
         role="tabpanel"
         aria-labelledby="history-tab-known"
         hidden={historyTab !== "known"}

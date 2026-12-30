@@ -274,4 +274,113 @@ describe("RightPanelDrawer", () => {
       });
     }
   });
+
+  it("前提/依存ボタンで別ノードへ移動した際にフォーカスが見出し h3 へ移る", async () => {
+    useUiStore.getState().selectNode("custom:scaled_dot_product_attention");
+    render(<RightPanelDrawer />);
+
+    const prereqButton = screen.getByRole("button", { name: /Softmax 関数/ });
+    prereqButton.focus();
+    fireEvent.click(prereqButton);
+
+    await waitFor(() => {
+      const nextHeading = screen.getByRole("heading", { level: 3, name: "Softmax 関数" });
+      expect(nextHeading.getAttribute("tabindex")).toBe("-1");
+      expect(document.activeElement).toBe(nextHeading);
+      expect(document.activeElement).not.toBe(document.body);
+    });
+  });
+
+  it("Markdown コピーがアンマウント後や連続クリック時に遅延解決しても古い結果やタイマーが反映されない", async () => {
+    const resolvers: Array<(value: void) => void> = [];
+    const rejecters: Array<(reason?: unknown) => void> = [];
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          resolvers.push(resolve);
+          rejecters.push(reject);
+        }),
+    );
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const originalExecCommand = document.execCommand;
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: vi.fn(() => false),
+    });
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+
+    const onAnnounce = vi.fn();
+    useUiStore.getState().selectNode("custom:scaled_dot_product_attention");
+    render(<RightPanelDrawer onAnnounce={onAnnounce} />);
+
+    try {
+      const copyButton = screen.getByRole("button", { name: "Markdown コピー" });
+
+      // 連続クリック: 2 回目（成功）が先に解決し、1 回目（失敗）が後から解決する
+      fireEvent.click(copyButton);
+      fireEvent.click(copyButton);
+      expect(writeText).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        resolvers[1](undefined);
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "コピーしました" })).toBeTruthy();
+      });
+      expect(onAnnounce).toHaveBeenCalledTimes(1);
+      expect(onAnnounce).toHaveBeenLastCalledWith(
+        "Scaled Dot-Product Attentionの詳細を Markdown 形式でコピーしました",
+      );
+
+      await act(async () => {
+        rejecters[0](new Error("stale failure"));
+        await Promise.resolve();
+      });
+      expect(screen.getByRole("button", { name: "コピーしました" })).toBeTruthy();
+      expect(onAnnounce).toHaveBeenCalledTimes(1);
+
+      // コピー Promise 解決前にパネルを閉じて（アンマウントして）から解決しても通知・タイマー登録を行わない
+      onAnnounce.mockClear();
+      setTimeoutSpy.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "コピーしました" }));
+      expect(writeText).toHaveBeenCalledTimes(3);
+
+      fireEvent.click(screen.getByRole("button", { name: "ノード詳細パネルを閉じる" }));
+      expect(useUiStore.getState().rightPanel).toBe("closed");
+
+      await act(async () => {
+        resolvers[2](undefined);
+        await Promise.resolve();
+      });
+      expect(onAnnounce).not.toHaveBeenCalled();
+      expect(setTimeoutSpy.mock.calls.filter((call) => call[1] === 2000)).toHaveLength(0);
+    } finally {
+      Object.defineProperty(document, "execCommand", {
+        configurable: true,
+        value: originalExecCommand,
+      });
+    }
+  });
+
+  it("履歴・既知辞書タブの aria-controls とタブパネル id が正しく紐づけられている", () => {
+    useUiStore.getState().openHistoryPanel("graphs");
+    const { container } = render(<RightPanelDrawer />);
+
+    const graphsTab = screen.getByRole("tab", { name: /保存済みマップ/ });
+    const knownTab = screen.getByRole("tab", { name: /既知辞書/ });
+
+    expect(graphsTab.getAttribute("aria-controls")).toBe("history-tabpanel-graphs");
+    expect(knownTab.getAttribute("aria-controls")).toBe("history-tabpanel-known");
+
+    const graphsPanel = container.querySelector("#history-tabpanel-graphs");
+    const knownPanel = container.querySelector("#history-tabpanel-known");
+    expect(graphsPanel?.getAttribute("role")).toBe("tabpanel");
+    expect(graphsPanel?.getAttribute("aria-labelledby")).toBe("history-tab-graphs");
+    expect(knownPanel?.getAttribute("role")).toBe("tabpanel");
+    expect(knownPanel?.getAttribute("aria-labelledby")).toBe("history-tab-known");
+  });
 });

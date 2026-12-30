@@ -129,6 +129,10 @@ export function NodeDetailPanel({ onClose, onAnnounce }: NodeDetailPanelProps) {
   const studyPlan = useGraphStore((state) => state.studyPlan);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const nodeHeadingRef = useRef<HTMLHeadingElement>(null);
+  const pendingFocusNodeIdRef = useRef<CanonicalId | null>(null);
+  const isMountedRef = useRef(true);
+  const copyRequestSeqRef = useRef(0);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<{
     nodeId: CanonicalId | null;
@@ -142,16 +146,24 @@ export function NodeDetailPanel({ onClose, onAnnounce }: NodeDetailPanelProps) {
     }
   };
 
-  // ノード切替時にスクロール位置を先頭へ戻し、保留中のコピーリセットタイマーを解除する
+  // ノード切替時にスクロール位置とコピー世代をリセットし、パネル内移動時のみ見出しへフォーカスを移す
   useEffect(() => {
     if (scrollContainerRef.current !== null) {
       scrollContainerRef.current.scrollTop = 0;
     }
+    copyRequestSeqRef.current += 1;
     clearCopyTimer();
+    if (selectedNodeId !== null && pendingFocusNodeIdRef.current === selectedNodeId) {
+      pendingFocusNodeIdRef.current = null;
+      nodeHeadingRef.current?.focus({ preventScroll: true });
+    }
   }, [selectedNodeId]);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
+      copyRequestSeqRef.current += 1;
       clearCopyTimer();
     };
   }, []);
@@ -191,6 +203,7 @@ export function NodeDetailPanel({ onClose, onAnnounce }: NodeDetailPanelProps) {
       return;
     }
     const targetNodeId = selectedNode.id;
+    const targetNodeLabel = selectedNode.label;
     const markdown = formatNodeAsMarkdown({
       graphTitle: activeGraph?.title ?? null,
       node: selectedNode,
@@ -200,15 +213,25 @@ export function NodeDetailPanel({ onClose, onAnnounce }: NodeDetailPanelProps) {
     });
 
     clearCopyTimer();
+    copyRequestSeqRef.current += 1;
+    const requestSeq = copyRequestSeqRef.current;
+
     void copyTextToClipboard(markdown).then((ok) => {
+      if (!isMountedRef.current || copyRequestSeqRef.current !== requestSeq) {
+        return;
+      }
       setCopyFeedback({ nodeId: targetNodeId, state: ok ? "copied" : "failed" });
       onAnnounce?.(
         ok
-          ? `${selectedNode.label}の詳細を Markdown 形式でコピーしました`
+          ? `${targetNodeLabel}の詳細を Markdown 形式でコピーしました`
           : "Markdown のコピーに失敗しました",
       );
+      clearCopyTimer();
       copyTimerRef.current = setTimeout(() => {
         copyTimerRef.current = null;
+        if (!isMountedRef.current || copyRequestSeqRef.current !== requestSeq) {
+          return;
+        }
         setCopyFeedback((current) =>
           current.nodeId === targetNodeId ? { nodeId: targetNodeId, state: "idle" } : current,
         );
@@ -217,6 +240,7 @@ export function NodeDetailPanel({ onClose, onAnnounce }: NodeDetailPanelProps) {
   };
 
   const handleNavigate = (item: AdjacentNodeItem) => {
+    pendingFocusNodeIdRef.current = item.node.id;
     selectNode(item.node.id);
     onAnnounce?.(`${item.node.label}の詳細を表示しました`);
   };
@@ -261,7 +285,11 @@ export function NodeDetailPanel({ onClose, onAnnounce }: NodeDetailPanelProps) {
                 )}
               </div>
 
-              <h3 className="text-base leading-snug font-semibold text-slate-900">
+              <h3
+                ref={nodeHeadingRef}
+                tabIndex={-1}
+                className="rounded text-base leading-snug font-semibold text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+              >
                 {selectedNode.label}
               </h3>
 

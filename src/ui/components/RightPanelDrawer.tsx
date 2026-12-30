@@ -14,7 +14,6 @@ export interface RightPanelDrawerProps {
  */
 export function RightPanelDrawer({ onAnnounce }: RightPanelDrawerProps) {
   const rightPanel = useUiStore((state) => state.rightPanel);
-  const selectedNodeId = useUiStore((state) => state.selectedNodeId);
   const closeRightPanel = useUiStore((state) => state.closeRightPanel);
 
   if (rightPanel === "closed") {
@@ -22,7 +21,7 @@ export function RightPanelDrawer({ onAnnounce }: RightPanelDrawerProps) {
   }
 
   const isHistory = rightPanel === "history";
-  const contentKey = isHistory ? "history" : `nodeDetail:${selectedNodeId ?? "none"}`;
+  const contentKey = isHistory ? "history" : "nodeDetail";
 
   return (
     <>

@@ -1,1 +1,15 @@
 @import "tailwindcss";
+
+/* React Flow ノードのキーボードフォーカス表示を明確化する */
+.react-flow__node:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 4px;
+  border-radius: 0.75rem;
+}
+
+/* モーション軽減設定時はエッジ・パネル遷移を抑制する */
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__edge-path {
+    transition: none;
+  }
+}

@@ -281,6 +281,7 @@ export const useGraphStore = create<GraphStoreState>()(
           set({
             activeGraphId: nextGraph?.id ?? null,
             activeGraph: nextGraph,
+            layout: null,
           });
         });
 

@@ -349,4 +349,17 @@ describe("createLayoutClient", () => {
     client.dispose();
     expect(worker.getListenerCount()).toBe(0);
   });
+
+  it("Worker 非対応環境で fallbackExecutor 省略時は動的 import フォールバックで ELK レイアウト結果を返す", async () => {
+    const client = createLayoutClient();
+    const result = await client.requestLayout({
+      nodes: [{ id: "custom:base" }, { id: "custom:target" }],
+      edges: [{ id: "e1", source: "custom:base", target: "custom:target" }],
+    });
+
+    expect(result).not.toBeNull();
+    expect(result?.requestId).toBe(1);
+    expect(result?.nodes["custom:base"].x).toBeLessThan(result!.nodes["custom:target"].x);
+    client.dispose();
+  });
 });

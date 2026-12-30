@@ -1,4 +1,3 @@
-import { computeElkLayout } from "./layoutEngine";
 import type {
   LayoutEdgeInput,
   LayoutNodeInput,
@@ -65,6 +64,12 @@ function createDefaultWorker(): WorkerLike {
   }) as unknown as WorkerLike;
 }
 
+// ブラウザメインバンドルへの elkjs 重複同梱を避けるため、Worker 非対応環境でのみ遅延ロードする
+async function defaultFallbackExecutor(request: LayoutWorkerRequest): Promise<LayoutResult> {
+  const { computeElkLayout } = await import("./layoutEngine");
+  return computeElkLayout(request);
+}
+
 /**
  * requestId 世代管理付きの ELK レイアウトクライアントを生成する。
  * 連続操作時は古いリクエストの結果を破棄し、null を返して呼び出し側での誤反映を防ぐ。
@@ -73,7 +78,7 @@ export function createLayoutClient(options: CreateLayoutClientOptions = {}): Lay
   let latestRequestId = 0;
   let worker: WorkerLike | null = null;
   let pending: PendingEntry | null = null;
-  const fallbackExecutor = options.fallbackExecutor ?? computeElkLayout;
+  const fallbackExecutor = options.fallbackExecutor ?? defaultFallbackExecutor;
 
   const canUseWorker = options.workerFactory !== undefined || typeof Worker !== "undefined";
 

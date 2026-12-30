@@ -1,7 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./ui/App";
+import "@xyflow/react/style.css";
 import "./index.css";
+import { App } from "./ui/App";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {

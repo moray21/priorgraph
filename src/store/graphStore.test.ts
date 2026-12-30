@@ -29,6 +29,7 @@ class ControlledLayoutClient implements LayoutClientLike {
     input: LayoutRequestInput;
     deferred: ReturnType<typeof createDeferred<LayoutResult | null>>;
   }> = [];
+  public disposedCount = 0;
   private latestId = 0;
 
   requestLayout(input: LayoutRequestInput): Promise<LayoutResult | null> {
@@ -44,6 +45,7 @@ class ControlledLayoutClient implements LayoutClientLike {
   }
 
   dispose(): void {
+    this.disposedCount += 1;
     this.latestId += 1;
   }
 
@@ -422,5 +424,60 @@ describe("useGraphStore & 統合 Undo/Redo（案A）", () => {
     expect(useGraphStore.getState().graphs).toHaveLength(0);
     expect(useGraphStore.getState().activeGraph).toBeNull();
     expect((await testDb.graphs.get(g1.id))?.deletedAt).not.toBeNull();
+  });
+
+  it("setLayoutClient と reset で旧クライアントの dispose() が呼ばれる", () => {
+    const replacement = new ControlledLayoutClient();
+
+    // 同一インスタンスの再設定では dispose しない
+    useGraphStore.getState().setLayoutClient(layoutClient);
+    expect(layoutClient.disposedCount).toBe(0);
+
+    // 別インスタンスへの差し替えで旧クライアントを破棄する
+    useGraphStore.getState().setLayoutClient(replacement);
+    expect(layoutClient.disposedCount).toBe(1);
+    expect(replacement.disposedCount).toBe(0);
+
+    // reset で現在のクライアントを破棄する
+    useGraphStore.getState().reset();
+    expect(replacement.disposedCount).toBe(1);
+  });
+
+  it("updateNode は属性を更新しつつ targetNodeId と整合する isTarget を保護する", async () => {
+    await useGraphStore.getState().createGraph(
+      {
+        title: "ノード更新テスト",
+        mode: "concept",
+        sourceMeta: { inputType: "keyword" },
+        targetNodeId: "custom:target",
+        nodes: [makeNode("custom:target", "目標", true)],
+        edges: [],
+      },
+      { targetDb: testDb },
+    );
+
+    const updated = await useGraphStore.getState().updateNode(
+      "custom:target",
+      {
+        label: "更新後の目標",
+        summary: "新しい要約",
+      },
+      testDb,
+    );
+
+    const targetNode = updated?.nodes.find((node) => node.id === "custom:target");
+    expect(targetNode?.label).toBe("更新後の目標");
+    expect(targetNode?.summary).toBe("新しい要約");
+    expect(targetNode?.isTarget).toBe(true);
+
+    // 実行時に型チェックを回避して isTarget を渡しても保護される
+    const tamperedPatch = {
+      label: "再更新後の目標",
+      isTarget: false,
+    } as unknown as Parameters<ReturnType<typeof useGraphStore.getState>["updateNode"]>[1];
+    const protectedGraph = await useGraphStore
+      .getState()
+      .updateNode("custom:target", tamperedPatch, testDb);
+    expect(protectedGraph?.nodes.find((node) => node.id === "custom:target")?.isTarget).toBe(true);
   });
 });

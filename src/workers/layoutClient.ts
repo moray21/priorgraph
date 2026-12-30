@@ -8,6 +8,12 @@ import type {
   LayoutWorkerResponse,
 } from "./layoutTypes";
 
+/** Worker の error イベント最小型 */
+export interface WorkerErrorEventLike {
+  message?: string;
+  error?: unknown;
+}
+
 /** ブラウザ Worker とテスト用モック Worker の共通インターフェース */
 export interface WorkerLike {
   postMessage(message: LayoutWorkerRequest): void;
@@ -15,10 +21,14 @@ export interface WorkerLike {
     type: "message",
     listener: (event: { data: LayoutWorkerResponse }) => void,
   ): void;
+  addEventListener(type: "error", listener: (event: WorkerErrorEventLike) => void): void;
+  addEventListener(type: "messageerror", listener: () => void): void;
   removeEventListener(
     type: "message",
     listener: (event: { data: LayoutWorkerResponse }) => void,
   ): void;
+  removeEventListener(type: "error", listener: (event: WorkerErrorEventLike) => void): void;
+  removeEventListener(type: "messageerror", listener: () => void): void;
   terminate(): void;
 }
 
@@ -95,11 +105,45 @@ export function createLayoutClient(options: CreateLayoutClientOptions = {}): Lay
     }
   };
 
+  const teardownWorker = (): void => {
+    if (worker === null) {
+      return;
+    }
+    worker.removeEventListener("message", handleWorkerMessage);
+    worker.removeEventListener("error", handleWorkerError);
+    worker.removeEventListener("messageerror", handleWorkerMessageError);
+    worker.terminate();
+    worker = null;
+  };
+
+  const handleWorkerError = (event: WorkerErrorEventLike): void => {
+    const error =
+      event.error instanceof Error
+        ? event.error
+        : new Error(event.message || "レイアウト Worker でエラーが発生しました。");
+    const current = pending;
+    pending = null;
+    // 異常終了した Worker への後続送信を防ぐため破棄し、次回リクエストで再生成させる
+    teardownWorker();
+    current?.reject(error);
+  };
+
+  const handleWorkerMessageError = (): void => {
+    if (pending === null) {
+      return;
+    }
+    const current = pending;
+    pending = null;
+    current.reject(new Error("レイアウト Worker からのメッセージ受信に失敗しました。"));
+  };
+
   const ensureWorker = (): WorkerLike => {
     if (worker === null) {
       const factory = options.workerFactory ?? createDefaultWorker;
       worker = factory();
       worker.addEventListener("message", handleWorkerMessage);
+      worker.addEventListener("error", handleWorkerError);
+      worker.addEventListener("messageerror", handleWorkerMessageError);
     }
     return worker;
   };
@@ -167,11 +211,7 @@ export function createLayoutClient(options: CreateLayoutClientOptions = {}): Lay
     dispose(): void {
       latestRequestId += 1;
       settlePendingAsStale();
-      if (worker !== null) {
-        worker.removeEventListener("message", handleWorkerMessage);
-        worker.terminate();
-        worker = null;
-      }
+      teardownWorker();
     },
 
     getLatestRequestId(): number {

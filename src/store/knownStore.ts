@@ -145,12 +145,12 @@ function resolveTargetCanonicalId(
     }
   }
 
-  if (direct) {
-    return id;
-  }
-
   if (mappedId && concepts[mappedId]) {
     return mappedId;
+  }
+
+  if (direct) {
+    return id;
   }
 
   return id;

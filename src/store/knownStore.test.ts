@@ -122,4 +122,41 @@ describe("useKnownStore", () => {
     const oldRow = await testDb.knownConcepts.get("custom:attention");
     expect(oldRow?.deletedAt).not.toBeNull();
   });
+
+  it("昇格後に旧 ID で markUnknown → markKnown しても旧レコードは復活せず昇格先が再アクティブ化される", async () => {
+    await useKnownStore
+      .getState()
+      .markKnown({ canonicalId: "custom:attention", label: "Attention" }, { targetDb: testDb });
+
+    await useKnownStore
+      .getState()
+      .promoteCanonicalId("custom:attention", "wd:Q1039404", "注意機構", {
+        targetDb: testDb,
+      });
+
+    const oldAfterPromote = await testDb.knownConcepts.get("custom:attention");
+    expect(oldAfterPromote?.deletedAt).not.toBeNull();
+
+    // 旧 ID で未学習化すると昇格先が tombstone 化される
+    await useKnownStore.getState().markUnknown("custom:attention", { targetDb: testDb });
+    expect((await testDb.knownConcepts.get("wd:Q1039404"))?.deletedAt).not.toBeNull();
+    expect(useKnownStore.getState().isKnown("wd:Q1039404")).toBe(false);
+    expect(useKnownStore.getState().isKnown("custom:attention")).toBe(false);
+
+    // 旧 ID で再既知化しても廃止済み旧レコードは tombstone のままで、昇格先のみ復活する
+    const reactivated = await useKnownStore
+      .getState()
+      .markKnown({ canonicalId: "custom:attention", label: "Attention" }, { targetDb: testDb });
+
+    expect(reactivated.canonicalId).toBe("wd:Q1039404");
+    expect(reactivated.deletedAt).toBeNull();
+    expect(useKnownStore.getState().activeConcepts.map((c) => c.canonicalId)).toEqual([
+      "wd:Q1039404",
+    ]);
+    expect(useKnownStore.getState().isKnown("wd:Q1039404")).toBe(true);
+    expect(useKnownStore.getState().isKnown("custom:attention")).toBe(true);
+    expect((await testDb.knownConcepts.get("custom:attention"))?.deletedAt).toBe(
+      oldAfterPromote?.deletedAt,
+    );
+  });
 });

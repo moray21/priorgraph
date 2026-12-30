@@ -74,7 +74,7 @@ export interface GraphStoreState {
   ) => Promise<PriorGraph | null>;
   updateNode: (
     nodeId: CanonicalId,
-    patch: Partial<Omit<ConceptNode, "id">>,
+    patch: Partial<Omit<ConceptNode, "id" | "isTarget">>,
     targetDb?: PriorGraphDB,
   ) => Promise<PriorGraph | null>;
   removeNode: (nodeId: CanonicalId, targetDb?: PriorGraphDB) => Promise<PriorGraph | null>;
@@ -449,7 +449,7 @@ export const useGraphStore = create<GraphStoreState>()(
 
       async updateNode(
         nodeId: CanonicalId,
-        patch: Partial<Omit<ConceptNode, "id">>,
+        patch: Partial<Omit<ConceptNode, "id" | "isTarget">>,
         targetDb: PriorGraphDB = db,
       ): Promise<PriorGraph | null> {
         const current = get().activeGraph;
@@ -463,7 +463,7 @@ export const useGraphStore = create<GraphStoreState>()(
         }
 
         const nextNodes = current.nodes.map((item) =>
-          item.id === nodeId ? { ...item, ...patch, id: item.id } : item,
+          item.id === nodeId ? { ...item, ...patch, id: item.id, isTarget: item.isTarget } : item,
         );
 
         return commitActiveGraphEdit(
@@ -778,12 +778,14 @@ export const useGraphStore = create<GraphStoreState>()(
       },
 
       setLayoutClient(client: LayoutClientLike): void {
-        activeLayoutClient.cancelPending();
+        if (activeLayoutClient !== client) {
+          activeLayoutClient.dispose();
+        }
         activeLayoutClient = client;
       },
 
       reset(): void {
-        activeLayoutClient.cancelPending();
+        activeLayoutClient.dispose();
         activeLayoutClient = createLayoutClient();
         runWithoutTracking(() => {
           set(getInitialGraphSlice());

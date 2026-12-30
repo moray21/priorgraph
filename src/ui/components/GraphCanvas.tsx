@@ -7,6 +7,7 @@ import {
   useReactFlow,
   useViewport,
   type NodeTypes,
+  type OnNodesChange,
 } from "@xyflow/react";
 import { CheckCircle2, Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
@@ -15,7 +16,7 @@ import { useGraphStore } from "../../store/graphStore";
 import { useKnownStore } from "../../store/knownStore";
 import { useUiStore } from "../../store/uiStore";
 import { ConceptFlowNode } from "./ConceptFlowNode";
-import { buildReactFlowElements } from "./graphFlowMapper";
+import { buildReactFlowElements, type ConceptFlowNodeType } from "./graphFlowMapper";
 
 // 再レンダリングごとのノード種別再登録を避けるためモジュール定数で保持する
 const nodeTypes: NodeTypes = {
@@ -188,18 +189,48 @@ function GraphCanvasInner({ onAnnounce }: GraphCanvasProps) {
     [activeGraph, studyPlan, layout, layoutScope, selectedNodeId, handleToggleKnown],
   );
 
+  // キーボード操作（Enter / Space / Escape）によるノード選択・解除を UI ストアへ同期する
+  const handleNodesChange: OnNodesChange<ConceptFlowNodeType> = useCallback(
+    (changes) => {
+      const selectChanges = changes.getByType("select");
+      if (selectChanges.length === 0) {
+        return;
+      }
+
+      const lastSelected = [...selectChanges].reverse().find((change) => change.selected);
+      if (lastSelected !== undefined) {
+        selectNode(lastSelected.id as CanonicalId);
+        return;
+      }
+
+      const currentSelectedId = useUiStore.getState().selectedNodeId;
+      if (
+        currentSelectedId !== null &&
+        selectChanges.some((change) => !change.selected && change.id === currentSelectedId)
+      ) {
+        selectNode(null);
+      }
+    },
+    [selectNode],
+  );
+
   // 初回描画およびマップ/表示範囲切替時のみ自動 fitView し、既知トグル時はズーム・パン位置を保持する
   useEffect(() => {
-    if (activeGraphId === null || !hasElkLayout || nodes.length === 0) {
+    if (activeGraphId === null) {
+      lastFittedKeyRef.current = null;
+      return;
+    }
+    if (!hasElkLayout || nodes.length === 0) {
       return;
     }
     const fitKey = `${activeGraphId}:${layoutScope}`;
     if (lastFittedKeyRef.current === fitKey) {
       return;
     }
-    lastFittedKeyRef.current = fitKey;
 
     const frameId = requestAnimationFrame(() => {
+      // StrictMode 等で予約後にキャンセルされた場合は再実行時に確実にフィットできるよう直前で確定する
+      lastFittedKeyRef.current = fitKey;
       void fitView({ padding: FIT_VIEW_PADDING, duration: getAnimationDuration() });
     });
     return () => {
@@ -246,6 +277,7 @@ function GraphCanvasInner({ onAnnounce }: GraphCanvasProps) {
         elementsSelectable={true}
         minZoom={0.2}
         maxZoom={2}
+        onNodesChange={handleNodesChange}
         onNodeClick={(_event, node) => {
           selectNode(node.id as CanonicalId);
         }}

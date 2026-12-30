@@ -213,6 +213,7 @@ export function buildReactFlowElements(
   const hasElkLayout =
     targetNodes.length > 0 &&
     layout !== null &&
+    Object.keys(layout.nodes).length === targetNodes.length &&
     targetNodes.every((node) => layout.nodes[node.id] !== undefined);
 
   const fallbackPositions = hasElkLayout

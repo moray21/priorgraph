@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { hydrateStores, useGraphStore, useUiStore } from "../store";
 import { GraphCanvas } from "./components/GraphCanvas";
 import { NewMapModalPlaceholder } from "./components/NewMapModalPlaceholder";
@@ -14,8 +14,25 @@ export function App() {
   const selectNode = useUiStore((state) => state.selectNode);
 
   const [announcement, setAnnouncement] = useState("");
+  const announceFrameRef = useRef<number | null>(null);
   const handleAnnounce = useCallback((message: string) => {
-    setAnnouncement(message);
+    if (announceFrameRef.current !== null) {
+      cancelAnimationFrame(announceFrameRef.current);
+    }
+    // 同一文言の連続通知でも DOM 変更を発生させてスクリーンリーダーへ再通知する
+    setAnnouncement("");
+    announceFrameRef.current = requestAnimationFrame(() => {
+      announceFrameRef.current = null;
+      setAnnouncement(message);
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (announceFrameRef.current !== null) {
+        cancelAnimationFrame(announceFrameRef.current);
+      }
+    };
   }, []);
 
   // 初回マウント時に永続ストアを読み込み、DB が空であればサンプルマップをシードする

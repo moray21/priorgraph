@@ -145,4 +145,28 @@ describe("App 統合テスト", () => {
     expect((await db.graphs.get(sample2.id))?.updatedAt).toBe(sample2.updatedAt);
     expect(useSyncStore.getState().dirtyGraphIds).toEqual([]);
   });
+
+  it("同一文言の連続通知でも role=status が一旦クリアされて次フレームで再設定される", async () => {
+    const sample1 = SAMPLE_GRAPHS[0];
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: sample1.title })).toBeTruthy();
+    });
+
+    const statusRegion = screen.getByRole("status");
+    const fitButton = screen.getByRole("button", { name: "全体を表示" });
+
+    fireEvent.click(fitButton);
+    await waitFor(() => {
+      expect(statusRegion.textContent).toBe("グラフ全体を表示しました");
+    });
+
+    // 2 回目の同一操作で一旦空文字へクリアされた後に再び同じ文言が設定される
+    fireEvent.click(fitButton);
+    expect(statusRegion.textContent).toBe("");
+    await waitFor(() => {
+      expect(statusRegion.textContent).toBe("グラフ全体を表示しました");
+    });
+  });
 });

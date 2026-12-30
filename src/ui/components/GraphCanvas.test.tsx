@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildStudyPlan } from "../../domain/dag";
 import { SAMPLE_GRAPHS } from "../../fixtures/sampleGraphs";
@@ -202,5 +203,107 @@ describe("GraphCanvas", () => {
     await waitFor(() => {
       expect(useGraphStore.getState().layoutScope).toBe("all");
     });
+  });
+
+  it("StrictMode の Effect 再実行で rAF がキャンセルされても再予約され、キーボード選択・解除と既知トグル伝播抑止が動作する", async () => {
+    const sample = SAMPLE_GRAPHS[0];
+    const studyPlan = buildStudyPlan({
+      nodes: sample.nodes,
+      edges: sample.edges,
+      targetNodeId: sample.targetNodeId,
+      knownIds: new Set(),
+    });
+    const layout = {
+      requestId: 1,
+      nodes: Object.fromEntries(
+        sample.nodes.map((node, index) => [
+          node.id,
+          { id: node.id, x: (4 - (node.depth ?? 0)) * 300, y: index * 90, width: 220, height: 76 },
+        ]),
+      ),
+      edges: {},
+      width: 1500,
+      height: 1000,
+    };
+
+    const rafCallbacks = new Map<number, FrameRequestCallback>();
+    let nextRafId = 1;
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = nextRafId;
+      nextRafId += 1;
+      rafCallbacks.set(id, cb);
+      return id;
+    });
+    const cancelRafSpy = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+      rafCallbacks.delete(id);
+    });
+
+    try {
+      useGraphStore.setState({
+        graphs: [sample],
+        activeGraphId: sample.id,
+        activeGraph: sample,
+        studyPlan,
+        layout,
+        isHydrated: true,
+      });
+
+      const { container } = render(
+        <StrictMode>
+          <div style={{ width: 1000, height: 600 }}>
+            <GraphCanvas />
+          </div>
+        </StrictMode>,
+      );
+
+      // StrictMode クリーンアップで 1 回目がキャンセルされた後も 2 回目の rAF 予約が残っていること
+      await waitFor(() => {
+        expect(cancelRafSpy).toHaveBeenCalled();
+        expect(rafCallbacks.size).toBeGreaterThan(0);
+      });
+
+      // 予約済みの rAF を実行する
+      const pending = Array.from(rafCallbacks.values());
+      rafCallbacks.clear();
+      pending.forEach((cb) => cb(0));
+
+      const nodeWrapper = await waitFor(() => {
+        const inner = container.querySelector('[data-node-id="custom:multi_head_attention"]');
+        const wrapper = inner?.closest(".react-flow__node") as HTMLElement | null;
+        expect(wrapper).not.toBeNull();
+        return wrapper as HTMLElement;
+      });
+
+      // 既知トグルボタンの mousedown / Enter / click ではノード詳細パネルが勝手に開かないこと
+      const toggleBtn = screen.getByRole("button", { name: "Multi-Head Attentionを既知にする" });
+      fireEvent.mouseDown(toggleBtn);
+      fireEvent.keyDown(toggleBtn, { key: "Enter" });
+      fireEvent.keyDown(toggleBtn, { key: " " });
+      expect(useUiStore.getState().rightPanel).toBe("closed");
+      expect(useUiStore.getState().selectedNodeId).toBeNull();
+
+      // ノードラッパー上で Enter を押すと選択され詳細パネルが開き、Escape で解除される
+      fireEvent.keyDown(nodeWrapper, { key: "Enter" });
+      await waitFor(() => {
+        expect(useUiStore.getState().selectedNodeId).toBe("custom:multi_head_attention");
+        expect(useUiStore.getState().rightPanel).toBe("nodeDetail");
+      });
+
+      fireEvent.keyDown(nodeWrapper, { key: "Escape" });
+      await waitFor(() => {
+        expect(useUiStore.getState().selectedNodeId).toBeNull();
+        expect(useUiStore.getState().rightPanel).toBe("closed");
+      });
+
+      // Space でも選択できること
+      fireEvent.keyDown(nodeWrapper, { key: " " });
+      await waitFor(() => {
+        expect(useUiStore.getState().selectedNodeId).toBe("custom:multi_head_attention");
+        expect(useUiStore.getState().rightPanel).toBe("nodeDetail");
+      });
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+    }
   });
 });

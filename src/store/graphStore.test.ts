@@ -480,4 +480,34 @@ describe("useGraphStore & 統合 Undo/Redo（案A）", () => {
       .updateNode("custom:target", tamperedPatch, testDb);
     expect(protectedGraph?.nodes.find((node) => node.id === "custom:target")?.isTarget).toBe(true);
   });
+
+  it("setLayoutScope は切替直後に旧 layout を null へリセットし、新レイアウト解決後に反映する", async () => {
+    await useGraphStore.getState().createGraph(
+      {
+        title: "スコープ切替レイアウトテスト",
+        mode: "concept",
+        sourceMeta: { inputType: "keyword" },
+        targetNodeId: "custom:target",
+        nodes: [makeNode("custom:a", "A"), makeNode("custom:target", "目標", true)],
+        edges: [makeEdge("custom:a", "custom:target")],
+      },
+      { targetDb: testDb },
+    );
+
+    layoutClient.resolveRequest(0, 120);
+    await flushMicrotasks();
+    expect(useGraphStore.getState().layout?.requestId).toBe(1);
+
+    const scopePromise = useGraphStore.getState().setLayoutScope("active");
+    // 新スコープのレイアウト解決前は旧 layout が残らない
+    expect(useGraphStore.getState().layoutScope).toBe("active");
+    expect(useGraphStore.getState().layout).toBeNull();
+    expect(useGraphStore.getState().isLayouting).toBe(true);
+
+    layoutClient.resolveRequest(1, 240);
+    await scopePromise;
+    expect(useGraphStore.getState().layout?.requestId).toBe(2);
+    expect(useGraphStore.getState().layout?.nodes["custom:target"].x).toBe(240);
+    expect(useGraphStore.getState().isLayouting).toBe(false);
+  });
 });

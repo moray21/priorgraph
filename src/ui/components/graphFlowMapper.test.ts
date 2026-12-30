@@ -193,4 +193,39 @@ describe("buildReactFlowElements", () => {
     expect(result.edges).toHaveLength(3);
     expect(result.nodes.map((n) => n.id)).not.toContain("custom:multi_head_attention");
   });
+
+  it("旧 all レイアウトの余剰ノードが残っている場合は active スコープで hasElkLayout が false になる", () => {
+    const graph = getTransformerSample();
+    const studyPlan = buildStudyPlan({
+      nodes: graph.nodes,
+      edges: graph.edges,
+      targetNodeId: graph.targetNodeId,
+      knownIds: new Set(["custom:multi_head_attention"]),
+    });
+
+    const staleAllLayout: LayoutResult = {
+      requestId: 1,
+      nodes: Object.fromEntries(
+        graph.nodes.map((node, index) => [
+          node.id,
+          { id: node.id, x: index * 300, y: 0, width: 220, height: 76 },
+        ]),
+      ),
+      edges: {},
+      width: 3300,
+      height: 100,
+    };
+
+    const result = buildReactFlowElements({
+      graph,
+      studyPlan,
+      layout: staleAllLayout,
+      layoutScope: "active",
+      selectedNodeId: null,
+      onToggleKnown: vi.fn(),
+    });
+
+    expect(result.nodes).toHaveLength(4);
+    expect(result.hasElkLayout).toBe(false);
+  });
 });

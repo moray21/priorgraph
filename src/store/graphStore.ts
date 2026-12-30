@@ -773,7 +773,7 @@ export const useGraphStore = create<GraphStoreState>()(
           return get().layout;
         }
         runWithoutTracking(() => {
-          set({ layoutScope: scope });
+          set({ layoutScope: scope, layout: null });
         });
         return get().recomputeStudyPlanAndLayout();
       },

@@ -62,6 +62,14 @@ function ConceptFlowNodeComponent({ id, data }: NodeProps<ConceptFlowNodeType>) 
           aria-pressed={isKnown}
           aria-label={`${concept.label}を${isKnown ? "未学習に戻す" : "既知にする"}`}
           title={isKnown ? "未学習に戻す" : "既知にする"}
+          onMouseDown={(event) => {
+            event.stopPropagation();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.stopPropagation();
+            }
+          }}
           onClick={(event) => {
             event.stopPropagation();
             onToggleKnown(concept);

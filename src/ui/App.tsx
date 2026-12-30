@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { hydrateStores, useGraphStore, useUiStore } from "../store";
 import { GraphCanvas } from "./components/GraphCanvas";
 import { NewMapModalPlaceholder } from "./components/NewMapModalPlaceholder";
-import { RightPanelSlot } from "./components/RightPanelSlot";
+import { RightPanelDrawer } from "./components/RightPanelDrawer";
 import { SubToolbar } from "./components/SubToolbar";
 import { TopHeader } from "./components/TopHeader";
 
@@ -60,13 +60,15 @@ export function App() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-slate-50 text-slate-900">
       <TopHeader onAnnounce={handleAnnounce} />
-      <SubToolbar />
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          <GraphCanvas onAnnounce={handleAnnounce} />
-        </main>
-        <RightPanelSlot onAnnounce={handleAnnounce} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <SubToolbar />
+          <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            <GraphCanvas onAnnounce={handleAnnounce} />
+          </main>
+        </div>
+        <RightPanelDrawer onAnnounce={handleAnnounce} />
       </div>
 
       <NewMapModalPlaceholder />

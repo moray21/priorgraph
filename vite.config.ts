@@ -4,8 +4,12 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
+// GitHub Pages 公開用のベースパス
+const BASE_PATH = "/priorgraph/";
+
 // Vite ビルド設定（React 19 + Tailwind CSS v4 + PWA）
 export default defineConfig({
+  base: BASE_PATH,
   plugins: [
     react(),
     tailwindcss(),
@@ -19,6 +23,8 @@ export default defineConfig({
         background_color: "#ffffff",
         display: "standalone",
         lang: "ja",
+        scope: BASE_PATH,
+        start_url: BASE_PATH,
       },
     }),
   ],

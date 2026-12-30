@@ -115,3 +115,17 @@ PriorGraph で扱う前提知識グラフ・既知状態・ローカル永続化
 - グラフは有向非巡回グラフ（DAG）であり、循環依存を含んではならない。
 - スキーマおよび正規化ヘルパーは `src/domain/` に配置し、React・永続化層・I/O 依存を持たせない。
 - 暫定ファイル `src/domain/studyOrder.ts`（`KnowledgeNode`）は `src/domain/dag.ts` へ統合廃止済みであり、DAG アルゴリズムは `ConceptNode` / `PrerequisiteEdge` を直接扱う。
+
+## 6. クライアント状態管理と非同期レイアウト（`src/store/`, `src/workers/`）
+
+| ストア・モジュール                                 | 責務                                                                                                                                                                                                                                                                                                                 |
+| :------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/store/syncStore.ts`                           | 同期ステータス（`disconnected` / `idle` / `syncing` / `synced` / `offline` / `auth_required` / `error`）、`dirtyKnown`、`dirtyGraphIds` をメモリと `syncState` テーブルで管理。`#13` 接続前はモック動作（未サインイン時は `disconnected` 維持）。                                                                    |
+| `src/store/uiStore.ts`                             | 右側パネルの排他状態（`"closed" \| "history" \| "nodeDetail"`）、選択ノード、履歴/既知検索クエリ、新規マップ作成モーダル、トースト通知を管理。履歴とノード詳細の同時表示を禁止する。                                                                                                                                 |
+| `src/store/knownStore.ts`                          | マップ横断の既知辞書（SSOT）を保持し、`aliases` に保存された昇格前の旧 Canonical ID を逆引きマップ（`aliasToCanonicalId`）と `knownIds` へ展開する。未学習化は `deletedAt` tombstone を設定して保持する。                                                                                                            |
+| `src/store/historyStore.ts`                        | グラフ編集（`zundo`、`limit: 50`）と既知切替の時系列順を統一管理する統合 Undo/Redo タイムライン（案A）。非グラフ操作で未来履歴が破棄された場合は `zundo` 側の `futureStates` も同期クリアする。                                                                                                                      |
+| `src/store/graphStore.ts`                          | 学習マップ一覧・アクティブマップ（`zundo` 追跡対象は `activeGraph` の参照変化のみ）・`studyPlan`・ELK レイアウト結果を管理。閲覧・選択切替（`selectGraph`）のみでは `updatedAt` を更新しない。`knownIds` 変更時に `buildStudyPlan` を同期再計算し、レイアウト計算を非同期で起動する。                                |
+| `src/store/undoRedo.ts`                            | **Undo/Redo 案A**: グラフ編集の Undo/Redo 後は新しい単調増加 `updatedAt` を発行して `graphs` へ再保存し `dirtyGraphIds` へ再登録する。既知切替の Undo/Redo はスナップショット復元ではなく逆操作／順操作ディスパッチで新しい単調増加 `updatedAt` を発行して `knownConcepts` へ保存し `dirtyKnown = true` に設定する。 |
+| `src/workers/layout.worker.ts` / `layoutClient.ts` | `elkjs/lib/elk.bundled.js` を用いた `layered` / `RIGHT` 方向の階層レイアウトを Web Worker で実行する。`requestId` による世代管理で、連続操作時の古い計算結果を Worker 側・クライアント側双方で破棄する。                                                                                                             |
+
+- **単調増加タイムスタンプと直列書き込み**: `src/store/timestamp.ts` の `nextMonotonicIsoTimestamp` で同一ミリ秒内の連続操作・Undo/Redo でも `updatedAt` が厳密に増加することを保証し、`createSerialQueue` で IndexedDB への書き込み順を直列化して古い更新による上書き競合を防ぐ。

@@ -11,8 +11,8 @@ export const CANONICAL_ID_PATTERN =
 // XSS 対策のため http / https スキームのみ許可する URL スキーマ（localhost も許容）
 export const HttpUrlSchema = z.url({ protocol: /^https?$/i });
 
-// ISO 8601 UTC（Z 終端・秒以上）の日時文字列スキーマ
-export const IsoDateTimeSchema = z.iso.datetime();
+// ISO 8601 UTC（ミリ秒3桁 .SSSZ 固定、Date.prototype.toISOString() 互換）の日時文字列スキーマ
+export const IsoDateTimeSchema = z.iso.datetime({ precision: 3 });
 
 // 正規化された一意の概念 ID スキーマ
 export const CanonicalIdSchema = z.string().regex(CANONICAL_ID_PATTERN, {
@@ -56,14 +56,19 @@ export const ConceptNodeSchema = z.object({
 });
 
 // 前提依存関係を表す有向エッジ（source が target の前提）
-export const PrerequisiteEdgeSchema = z.object({
-  id: z.string().min(1),
-  source: CanonicalIdSchema,
-  target: CanonicalIdSchema,
-  weight: z.number().min(0).max(1),
-  evidence: PrerequisiteEvidenceSchema,
-  reason: z.string().optional(),
-});
+export const PrerequisiteEdgeSchema = z
+  .object({
+    id: z.string().min(1),
+    source: CanonicalIdSchema,
+    target: CanonicalIdSchema,
+    weight: z.number().min(0).max(1),
+    evidence: PrerequisiteEvidenceSchema,
+    reason: z.string().optional(),
+  })
+  .refine((edge) => edge.source !== edge.target, {
+    message: "自己ループエッジは許可されていません",
+    path: ["target"],
+  });
 
 // 入力ソースのメタ情報
 export const SourceMetaSchema = z.object({
@@ -101,11 +106,23 @@ export const ApiCacheEntrySchema = z.object({
 });
 
 // Google Drive 同期用の既知概念ファイルスキーマ
-export const DriveKnownConceptsFileSchema = z.object({
-  schemaVersion: z.literal(SCHEMA_VERSION),
-  updatedAt: IsoDateTimeSchema,
-  items: z.record(CanonicalIdSchema, KnownConceptSchema),
-});
+export const DriveKnownConceptsFileSchema = z
+  .object({
+    schemaVersion: z.literal(SCHEMA_VERSION),
+    updatedAt: IsoDateTimeSchema,
+    items: z.record(CanonicalIdSchema, KnownConceptSchema),
+  })
+  .superRefine((file, ctx) => {
+    for (const [key, concept] of Object.entries(file.items)) {
+      if (key !== concept.canonicalId) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["items", key, "canonicalId"],
+          message: `items のキー (${key}) と canonicalId (${concept.canonicalId}) が一致しません`,
+        });
+      }
+    }
+  });
 
 export type CanonicalId = z.infer<typeof CanonicalIdSchema>;
 export type GraphMode = z.infer<typeof GraphModeSchema>;

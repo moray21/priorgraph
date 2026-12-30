@@ -5,6 +5,7 @@ import {
   ConceptNodeSchema,
   DriveKnownConceptsFileSchema,
   HttpUrlSchema,
+  IsoDateTimeSchema,
   KnownConceptSchema,
   PriorGraphSchema,
   PrerequisiteEdgeSchema,
@@ -39,6 +40,22 @@ describe("HttpUrlSchema", () => {
   ])("http/https 以外の URL を拒否する: %s", (url) => {
     expect(HttpUrlSchema.safeParse(url).success).toBe(false);
   });
+});
+
+describe("IsoDateTimeSchema", () => {
+  it.each(["2026-12-29T12:00:00.000Z", "2026-12-29T12:00:00.500Z"])(
+    "ミリ秒3桁の ISO 8601 UTC 日時を許可する: %s",
+    (value) => {
+      expect(IsoDateTimeSchema.safeParse(value).success).toBe(true);
+    },
+  );
+
+  it.each(["2026-12-29T12:00:00Z", "2026-12-29T12:00:00.123456Z", "2026-12-29T12:00:00.000+09:00"])(
+    "ミリ秒3桁 UTC 以外の日時を拒否する: %s",
+    (value) => {
+      expect(IsoDateTimeSchema.safeParse(value).success).toBe(false);
+    },
+  );
 });
 
 describe("CanonicalIdSchema", () => {
@@ -196,6 +213,21 @@ describe("PrerequisiteEdgeSchema", () => {
     expect(PrerequisiteEdgeSchema.safeParse({ ...base, weight: 1.01 }).success).toBe(false);
     expect(PrerequisiteEdgeSchema.safeParse({ ...base, evidence: "unknown" }).success).toBe(false);
   });
+
+  it("自己ループエッジ（source === target）を拒否する", () => {
+    const result = PrerequisiteEdgeSchema.safeParse({
+      id: "wd:Q1->wd:Q1",
+      source: "wd:Q1",
+      target: "wd:Q1",
+      weight: 0.5,
+      evidence: "manual",
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0]?.path).toContain("target");
+    }
+  });
 });
 
 describe("PriorGraphSchema", () => {
@@ -315,5 +347,23 @@ describe("DriveKnownConceptsFileSchema", () => {
         },
       }).success,
     ).toBe(false);
+  });
+
+  it("items のキーと値の canonicalId が一致しない場合は拒否する", () => {
+    const result = DriveKnownConceptsFileSchema.safeParse({
+      schemaVersion: SCHEMA_VERSION,
+      updatedAt: SAMPLE_TIMESTAMP,
+      items: {
+        "wd:Q1039404": {
+          ...validConcept,
+          canonicalId: "wd:Q999999",
+        },
+      },
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0]?.path).toEqual(["items", "wd:Q1039404", "canonicalId"]);
+    }
   });
 });

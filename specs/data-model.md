@@ -25,7 +25,7 @@ PriorGraph で扱う前提知識グラフ・既知状態・ローカル永続化
 
 - **`SCHEMA_VERSION`**: `1`
 - **`HttpUrlSchema`**: `http:` / `https:` スキームのみ許可する URL（XSS 対策、`localhost` 許容）。
-- **`IsoDateTimeSchema`**: ISO 8601 UTC（`Z` 終端・秒以上）の日時文字列。
+- **`IsoDateTimeSchema`**: ISO 8601 UTC（ミリ秒3桁 `.SSSZ` 固定、`Date.prototype.toISOString()` 互換）の日時文字列。IndexedDB の辞書順比較・ソートと整合する。
 - **`CanonicalIdSchema`**: 上記4段階形式を `/u` フラグ付き正規表現で検証。
 
 ### `KnownConcept`
@@ -72,14 +72,14 @@ PriorGraph で扱う前提知識グラフ・既知状態・ローカル永続化
 
 ### `PrerequisiteEdge`
 
-| フィールド | 型                                                | 説明                                        |
-| :--------- | :------------------------------------------------ | :------------------------------------------ |
-| `id`       | `string`                                          | 一意エッジ ID（例: `${source}->${target}`） |
-| `source`   | `CanonicalId`                                     | 前提ノード ID（先に学ぶ概念）               |
-| `target`   | `CanonicalId`                                     | 依存先ノード ID（後から学ぶ概念）           |
-| `weight`   | `number`                                          | 前提確信度（`0.0` 〜 `1.0`）                |
-| `evidence` | `"refd" \| "citation" \| "toc_order" \| "manual"` | 依存関係の根拠種別                          |
-| `reason`   | `string \| undefined`                             | エッジの根拠メモ（任意）                    |
+| フィールド | 型                                                | 説明                                                                    |
+| :--------- | :------------------------------------------------ | :---------------------------------------------------------------------- |
+| `id`       | `string`                                          | 一意エッジ ID（例: `${source}->${target}`）                             |
+| `source`   | `CanonicalId`                                     | 前提ノード ID（先に学ぶ概念）                                           |
+| `target`   | `CanonicalId`                                     | 依存先ノード ID（後から学ぶ概念、`source !== target` で自己ループ禁止） |
+| `weight`   | `number`                                          | 前提確信度（`0.0` 〜 `1.0`）                                            |
+| `evidence` | `"refd" \| "citation" \| "toc_order" \| "manual"` | 依存関係の根拠種別                                                      |
+| `reason`   | `string \| undefined`                             | エッジの根拠メモ（任意）                                                |
 
 ### `ApiCacheEntry`
 
@@ -94,8 +94,8 @@ PriorGraph で扱う前提知識グラフ・既知状態・ローカル永続化
 ### `DriveKnownConceptsFile`
 
 - `schemaVersion`: `1`
-- `updatedAt`: ISO 8601 UTC 日時文字列
-- `items`: `Record<CanonicalId, KnownConcept>`（キー・値ともに Zod で厳密検証）
+- `updatedAt`: ISO 8601 UTC 日時文字列（ミリ秒3桁固定）
+- `items`: `Record<CanonicalId, KnownConcept>`（キー・値ともに Zod で厳密検証し、各キーと `KnownConcept.canonicalId` の一致も検証）
 
 ## 4. IndexedDB（Dexie.js / `src/store/db.ts`）
 
@@ -104,11 +104,11 @@ PriorGraph で扱う前提知識グラフ・既知状態・ローカル永続化
 | テーブル名      | スキーマ定義                      | 主な用途・運用契約                                                                                                                                                        |
 | :-------------- | :-------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `knownConcepts` | `&canonicalId, updatedAt, status` | 既知辞書ストア。`updatedAt` による差分抽出、`deletedAt` tombstone 保持。                                                                                                  |
-| `graphs`        | `&id, updatedAt, mode, pinned`    | 学習マップストア。履歴一覧・検索では `deletedAt == null` でフィルタ（`listActiveGraphs`）。                                                                               |
+| `graphs`        | `&id, updatedAt, mode`            | 学習マップストア。履歴一覧・検索では `deletedAt == null` でフィルタ（`listActiveGraphs`）。                                                                               |
 | `apiCache`      | `&key, expiresAt`                 | 端末ローカル専用 API キャッシュ。既定 TTL は14日。`purgeExpiredApiCache` で `expiresAt < now` を削除。                                                                    |
 | `syncState`     | `&key`                            | 単一同期メタデータ（主キー `"singleton"`）。`lastSyncAt`, `driveFolderId`, `knownFileId`, `graphFileMap`, `remoteModifiedTimeMap`, `dirtyKnown`, `dirtyGraphIds` を保持。 |
 
-- IndexedDB は boolean 値をインデックスキーとして直接検索できないため、`pinned` による絞り込みは `.filter()` を使用する。
+- IndexedDB は boolean 値をインデックスキーとして直接格納・検索できないため、`pinned` はインデックスに含めず `.filter()` で絞り込む。
 
 ## 5. 不変条件・移行注記
 

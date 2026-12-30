@@ -166,6 +166,32 @@ describe("PriorGraphDB", () => {
     expect(await testDb.graphs.get(SAMPLE_GRAPH_ID_1)).toBeUndefined();
   });
 
+  it("graphs テーブルは boolean の pinned をインデックスに含めず filter で絞り込める", async () => {
+    const testDb = trackDb();
+    expect(testDb.graphs.schema.indexes.map((index) => index.name).sort()).toEqual([
+      "mode",
+      "updatedAt",
+    ]);
+
+    const unpinned = makeGraph({
+      id: SAMPLE_GRAPH_ID_1,
+      pinned: false,
+      updatedAt: "2026-12-29T12:00:00.000Z",
+    });
+    const pinned = makeGraph({
+      id: SAMPLE_GRAPH_ID_2,
+      pinned: true,
+      updatedAt: "2026-12-29T12:00:00.500Z",
+    });
+    await testDb.graphs.bulkPut([unpinned, pinned]);
+
+    const pinnedGraphs = await testDb.graphs.filter((graph) => graph.pinned).toArray();
+    expect(pinnedGraphs.map((graph) => graph.id)).toEqual([SAMPLE_GRAPH_ID_2]);
+
+    const active = await listActiveGraphs(testDb);
+    expect(active.map((graph) => graph.id)).toEqual([SAMPLE_GRAPH_ID_2, SAMPLE_GRAPH_ID_1]);
+  });
+
   it("apiCache の CRUD と期限切れエントリのみ削除する purgeExpiredApiCache が動作する", async () => {
     const testDb = trackDb();
     const now = new Date("2026-12-29T12:00:00.000Z");
@@ -205,6 +231,33 @@ describe("PriorGraphDB", () => {
 
     await testDb.apiCache.delete("openalex:W1");
     expect(await testDb.apiCache.get("openalex:W1")).toBeUndefined();
+  });
+
+  it("同一秒内のミリ秒差でも purgeExpiredApiCache が期限切れのみを削除する", async () => {
+    const testDb = trackDb();
+    const now = new Date("2026-12-29T12:00:00.500Z");
+
+    const expiredAtSecond = ApiCacheEntrySchema.parse({
+      key: "wikipedia:en:expired-ms",
+      provider: "wikipedia",
+      payload: { ok: true },
+      fetchedAt: "2026-12-15T12:00:00.000Z",
+      expiresAt: "2026-12-29T12:00:00.000Z",
+    });
+    const activeAtNow = ApiCacheEntrySchema.parse({
+      key: "wikipedia:en:active-ms",
+      provider: "wikipedia",
+      payload: { ok: true },
+      fetchedAt: "2026-12-15T12:00:00.500Z",
+      expiresAt: "2026-12-29T12:00:00.500Z",
+    });
+
+    await testDb.apiCache.bulkPut([expiredAtSecond, activeAtNow]);
+
+    const deletedCount = await purgeExpiredApiCache(testDb, now);
+    expect(deletedCount).toBe(1);
+    expect(await testDb.apiCache.get("wikipedia:en:expired-ms")).toBeUndefined();
+    expect(await testDb.apiCache.get("wikipedia:en:active-ms")).toEqual(activeAtNow);
   });
 
   it("引数なしの purgeExpiredApiCache がデフォルト db に対して動作する", async () => {

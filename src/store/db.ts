@@ -51,7 +51,8 @@ export class PriorGraphDB extends Dexie {
     super(name, options);
     this.version(1).stores({
       knownConcepts: "&canonicalId, updatedAt, status",
-      graphs: "&id, updatedAt, mode, pinned",
+      // boolean の pinned は IndexedDB インデックスキーにならないため除外（.filter() で絞り込む）
+      graphs: "&id, updatedAt, mode",
       apiCache: "&key, expiresAt",
       syncState: "&key",
     });

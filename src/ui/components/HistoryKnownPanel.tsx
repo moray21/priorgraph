@@ -5,6 +5,7 @@ import { useGraphStore } from "../../store/graphStore";
 import { useKnownStore } from "../../store/knownStore";
 import { useUiStore, type HistoryPanelTab } from "../../store/uiStore";
 import { GRAPH_MODE_META } from "./modeMeta";
+import { HistorySyncSection } from "./HistorySyncSection";
 import {
   buildKnownUsageMap,
   computeGraphProgress,
@@ -111,7 +112,7 @@ function HistoryGraphRow({
         aria-label={graph.pinned ? `ピン留め解除: ${graph.title}` : `ピン留め: ${graph.title}`}
         title={graph.pinned ? "ピン留めを解除" : "ピン留め"}
         onClick={() => onTogglePin(graph)}
-        className={`inline-flex min-h-7 min-w-7 shrink-0 items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
+        className={`inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
           graph.pinned
             ? "border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100"
             : "border-transparent text-slate-400 hover:bg-slate-100 hover:text-slate-700"
@@ -597,6 +598,8 @@ export function HistoryKnownPanel({ onClose, onAnnounce }: HistoryKnownPanelProp
           )}
         </div>
       </div>
+
+      <HistorySyncSection />
     </div>
   );
 }

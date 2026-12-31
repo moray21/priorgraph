@@ -59,17 +59,21 @@ export function TopHeader({ showDevTools = import.meta.env.DEV, onAnnounce }: To
   const rightPanel = useUiStore((state) => state.rightPanel);
   const toggleHistoryPanel = useUiStore((state) => state.toggleHistoryPanel);
   const openNewMapModal = useUiStore((state) => state.openNewMapModal);
+  const dismissUndoToast = useUiStore((state) => state.dismissUndoToast);
 
   const { canUndo, canRedo, undo, redo } = useUndoRedo();
 
   const dirtyCount = (dirtyKnown ? 1 : 0) + dirtyGraphIds.length;
   const syncView = getSyncStatusView(syncStatus, dirtyCount, errorMessage);
+  const isAuthRequired = syncStatus === "auth_required";
+  const isSyncError = syncStatus === "error";
   const modeMeta = activeGraph ? GRAPH_MODE_META[activeGraph.mode] : null;
   const displayTitle = activeGraph?.title ?? "PriorGraph";
 
   const handleUndo = () => {
     void undo().then((applied) => {
       if (applied) {
+        dismissUndoToast();
         onAnnounce?.("直前の操作を取り消しました");
       }
     });
@@ -78,13 +82,14 @@ export function TopHeader({ showDevTools = import.meta.env.DEV, onAnnounce }: To
   const handleRedo = () => {
     void redo().then((applied) => {
       if (applied) {
+        dismissUndoToast();
         onAnnounce?.("取り消した操作をやり直しました");
       }
     });
   };
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 sm:gap-3 sm:px-4">
+    <header className="flex h-14 shrink-0 items-center gap-1.5 border-b border-slate-200 bg-white px-2.5 sm:gap-3 sm:px-4">
       <div className="flex shrink-0 items-center gap-1.5">
         <svg className="h-6 w-6 text-indigo-600" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <circle cx="5" cy="12" r="2.5" fill="currentColor" opacity="0.55" />
@@ -105,7 +110,7 @@ export function TopHeader({ showDevTools = import.meta.env.DEV, onAnnounce }: To
 
       <span className="hidden h-5 w-px shrink-0 bg-slate-200 md:inline-block" aria-hidden="true" />
 
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
         <h1
           className="min-w-0 truncate text-sm font-semibold text-slate-900 sm:text-base"
           title={displayTitle}
@@ -114,7 +119,7 @@ export function TopHeader({ showDevTools = import.meta.env.DEV, onAnnounce }: To
         </h1>
         {modeMeta !== null && (
           <span
-            className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-xs font-medium ${modeMeta.badgeClassName}`}
+            className={`inline-flex shrink-0 items-center rounded-full border px-1.5 py-0.5 text-[11px] font-medium sm:px-2 sm:text-xs ${modeMeta.badgeClassName}`}
           >
             {modeMeta.label}
           </span>
@@ -139,14 +144,14 @@ export function TopHeader({ showDevTools = import.meta.env.DEV, onAnnounce }: To
         </select>
       )}
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
         <div className="flex items-center gap-1" role="group" aria-label="履歴操作">
           <button
             type="button"
             onClick={handleUndo}
             disabled={!canUndo}
             aria-label="元に戻す"
-            title="元に戻す"
+            title="元に戻す (⌘/Ctrl+Z)"
             className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white"
           >
             <Undo2 className="h-4 w-4" aria-hidden="true" />
@@ -156,7 +161,7 @@ export function TopHeader({ showDevTools = import.meta.env.DEV, onAnnounce }: To
             onClick={handleRedo}
             disabled={!canRedo}
             aria-label="やり直す"
-            title="やり直す"
+            title="やり直す (⌘/Ctrl+Shift+Z)"
             className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white"
           >
             <Redo2 className="h-4 w-4" aria-hidden="true" />
@@ -170,10 +175,14 @@ export function TopHeader({ showDevTools = import.meta.env.DEV, onAnnounce }: To
           }}
           aria-label={`同期ステータス: ${syncView.label}（${syncView.detail}）`}
           title={syncView.detail}
-          className={`inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${syncView.toneClassName}`}
+          className={`inline-flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-md border px-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:gap-1.5 sm:px-2 ${syncView.toneClassName} ${
+            isAuthRequired || isSyncError ? "ring-1 ring-rose-400/70" : ""
+          }`}
         >
           <span
-            className={`h-2 w-2 shrink-0 rounded-full ${syncView.dotClassName}`}
+            className={`h-2 w-2 shrink-0 rounded-full ${syncView.dotClassName} ${
+              isAuthRequired ? "motion-safe:animate-pulse" : ""
+            }`}
             aria-hidden="true"
           />
           {renderSyncIcon(syncStatus)}
@@ -185,7 +194,7 @@ export function TopHeader({ showDevTools = import.meta.env.DEV, onAnnounce }: To
           onClick={openNewMapModal}
           aria-label="新規マップを作成"
           title="新規マップを作成"
-          className="inline-flex min-h-8 items-center gap-1 rounded-md bg-indigo-600 px-2.5 text-xs font-medium text-white transition-colors hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+          className="inline-flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-md bg-indigo-600 px-2 text-xs font-medium text-white transition-colors hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:px-2.5"
         >
           <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="hidden whitespace-nowrap sm:inline">新規作成</span>
@@ -197,8 +206,8 @@ export function TopHeader({ showDevTools = import.meta.env.DEV, onAnnounce }: To
           aria-pressed={rightPanel === "history"}
           aria-controls="priorgraph-right-panel"
           aria-label="履歴パネルを切り替え"
-          title="履歴パネルを切り替え"
-          className={`inline-flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
+          title="履歴パネルを切り替え (H)"
+          className={`inline-flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-md border px-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:px-2 ${
             rightPanel === "history"
               ? "border-indigo-300 bg-indigo-50 text-indigo-900"
               : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"

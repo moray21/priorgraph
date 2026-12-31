@@ -383,4 +383,37 @@ describe("RightPanelDrawer", () => {
     expect(knownPanel?.getAttribute("role")).toBe("tabpanel");
     expect(knownPanel?.getAttribute("aria-labelledby")).toBe("history-tab-known");
   });
+
+  it("パネル開閉時にフォーカスがパネルへ移動・閉鎖時にトリガーへ復帰し、モバイル用クラスと同期エリアを備える", () => {
+    const triggerButton = document.createElement("button");
+    triggerButton.textContent = "トリガー";
+    document.body.append(triggerButton);
+    triggerButton.focus();
+
+    try {
+      render(<RightPanelDrawer />);
+
+      act(() => {
+        useUiStore.getState().openHistoryPanel("graphs");
+      });
+      const historyAside = screen.getByRole("complementary", { name: "履歴パネル" });
+      expect(document.activeElement).toBe(historyAside);
+      expect(historyAside.className).toContain("w-full");
+      expect(historyAside.className).not.toContain("max-w-sm");
+      expect(screen.getByRole("region", { name: "Google Drive 同期" })).toBeTruthy();
+
+      act(() => {
+        useUiStore.getState().selectNode("custom:scaled_dot_product_attention");
+      });
+      const detailAside = screen.getByRole("complementary", { name: "ノード詳細パネル" });
+      expect(detailAside.className).toContain("bottom-0");
+      expect(detailAside.className).toContain("max-h-[85dvh]");
+
+      fireEvent.click(screen.getByRole("button", { name: "ノード詳細パネルを閉じる" }));
+      expect(useUiStore.getState().rightPanel).toBe("closed");
+      expect(document.activeElement).toBe(triggerButton);
+    } finally {
+      triggerButton.remove();
+    }
+  });
 });

@@ -2,7 +2,6 @@ import { AlertCircle, ArrowLeft, ArrowRight, Check, Copy, ExternalLink, X } from
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CanonicalId } from "../../domain/schema";
 import { useGraphStore } from "../../store/graphStore";
-import { useKnownStore } from "../../store/knownStore";
 import { useUiStore } from "../../store/uiStore";
 import { FormulaBlock } from "./FormulaBlock";
 import { NODE_STATUS_META } from "./modeMeta";
@@ -12,6 +11,7 @@ import {
   isSafeHttpUrl,
   type AdjacentNodeItem,
 } from "./rightPanelUtils";
+import { toggleKnownWithUndoToast } from "./toastActions";
 
 /** NodeDetailPanel のプロパティ */
 export interface NodeDetailPanelProps {
@@ -315,16 +315,10 @@ export function NodeDetailPanel({ onClose, onAnnounce }: NodeDetailPanelProps) {
                   type="button"
                   aria-pressed={isKnown}
                   onClick={() => {
-                    void useKnownStore
-                      .getState()
-                      .toggleKnown({ canonicalId: selectedNode.id, label: selectedNode.label })
-                      .then((nowKnown) => {
-                        onAnnounce?.(
-                          nowKnown
-                            ? `${selectedNode.label}を既知にしました`
-                            : `${selectedNode.label}を未学習に戻しました`,
-                        );
-                      });
+                    void toggleKnownWithUndoToast(
+                      { canonicalId: selectedNode.id, label: selectedNode.label },
+                      onAnnounce,
+                    );
                   }}
                   className={`inline-flex min-h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
                     isKnown

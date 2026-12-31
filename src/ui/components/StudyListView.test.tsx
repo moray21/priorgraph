@@ -237,4 +237,36 @@ describe("StudyListView", () => {
     });
     expect(screen.queryByText("自動消去テスト")).toBeNull();
   });
+
+  it("キーボードでトーストへフォーカス移動して閉じると元の要素へフォーカスが復帰する", () => {
+    const triggerButton = document.createElement("button");
+    triggerButton.textContent = "元の操作ボタン";
+    document.body.append(triggerButton);
+    triggerButton.focus();
+
+    try {
+      render(<ToastViewport />);
+      act(() => {
+        useUiStore.getState().showToast({
+          id: "focus-restore-toast",
+          message: "フォーカス復帰テスト",
+          variant: "info",
+          actionLabel: "元に戻す",
+          actionType: "undo",
+          undoRevision: useHistoryStore.getState().revision,
+        });
+      });
+
+      const closeButton = screen.getByRole("button", { name: "通知を閉じる" });
+      // マウス押下を経由せず Tab 遷移（focusin + relatedTarget）を再現する
+      fireEvent.focus(closeButton, { relatedTarget: triggerButton });
+      closeButton.focus();
+      fireEvent.click(closeButton);
+
+      expect(useUiStore.getState().toast).toBeNull();
+      expect(document.activeElement).toBe(triggerButton);
+    } finally {
+      triggerButton.remove();
+    }
+  });
 });

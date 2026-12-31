@@ -50,9 +50,13 @@ export function App() {
     void hydrateStores(undefined, { seedSamplesIfEmpty: true });
   }, []);
 
-  // アクティブマップ切替時に存在しない選択ノードを解除し、旧マップ向け Undo トーストを破棄する
+  // アクティブマップ切替時のみ旧マップ向け Undo トーストを破棄する
   useEffect(() => {
     dismissUndoToast();
+  }, [activeGraphId, dismissUndoToast]);
+
+  // アクティブマップ切替時に存在しない選択ノードを解除して整合性を保つ
+  useEffect(() => {
     if (selectedNodeId === null) {
       return;
     }
@@ -61,7 +65,7 @@ export function App() {
     if (!existsInActiveGraph) {
       selectNode(null);
     }
-  }, [activeGraphId, activeGraph, selectedNodeId, selectNode, dismissUndoToast]);
+  }, [activeGraphId, activeGraph, selectedNodeId, selectNode]);
 
   // SPA のドキュメントタイトルをアクティブマップ名に同期する
   useEffect(() => {

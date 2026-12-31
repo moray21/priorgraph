@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SAMPLE_GRAPHS } from "../fixtures/sampleGraphs";
 import { db } from "../store/db";
@@ -285,5 +285,46 @@ describe("App 統合テスト", () => {
     } finally {
       window.matchMedia = originalMatchMedia;
     }
+  });
+
+  it("ノード選択・解除では Undo トーストを維持し、マップ切替時のみ破棄する", async () => {
+    const sample1 = SAMPLE_GRAPHS[0];
+    const sample2 = SAMPLE_GRAPHS[1];
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: sample1.title })).toBeTruthy();
+    });
+
+    act(() => {
+      useUiStore.getState().showToast({
+        id: "keep-toast",
+        message: "線形代数を既知にしました",
+        variant: "info",
+        actionLabel: "元に戻す",
+        actionType: "undo",
+        undoRevision: useHistoryStore.getState().revision,
+      });
+    });
+
+    // 同一マップ内のノード選択・解除では破棄されない
+    act(() => {
+      useUiStore.getState().selectNode("custom:multi_head_attention");
+    });
+    expect(useUiStore.getState().toast?.id).toBe("keep-toast");
+
+    act(() => {
+      useUiStore.getState().selectNode(null);
+    });
+    expect(useUiStore.getState().toast?.id).toBe("keep-toast");
+
+    // 別マップへ切り替えたタイミングで破棄される
+    await act(async () => {
+      await useGraphStore.getState().selectGraph(sample2.id);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: sample2.title })).toBeTruthy();
+      expect(useUiStore.getState().toast).toBeNull();
+    });
   });
 });

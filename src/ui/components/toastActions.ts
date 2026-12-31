@@ -22,9 +22,17 @@ export function toggleKnownWithUndoToast(
       ? `${input.label}を既知にしました`
       : `${input.label}を未学習に戻しました`;
 
+    const didRecordHistory = afterRevision > beforeRevision;
+    const isLatestHistory = useHistoryStore.getState().revision === afterRevision;
+
+    // DB 書き込み待機中に別の履歴操作が先に進んだ場合は、新しいトーストを上書きせず誤った Undo 案内を出さない
+    if (didRecordHistory && !isLatestHistory) {
+      onAnnounce?.(message);
+      return nowKnown;
+    }
+
     toastSequence += 1;
-    // 最新の履歴操作がこのトグルでなければトーストの Undo 対象外としてボタンを省略する
-    const canOfferUndo = afterRevision > beforeRevision;
+    const canOfferUndo = didRecordHistory && isLatestHistory;
     useUiStore.getState().showToast({
       id: `known-toast-${toastSequence}`,
       message,

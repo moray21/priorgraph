@@ -200,13 +200,15 @@ export function ToastViewport({ onAnnounce }: ToastViewportProps) {
           popover={isPopoverNative ? "manual" : undefined}
           onMouseEnter={() => setPausedToastId(visibleToast.id)}
           onMouseLeave={() => setPausedToastId(null)}
-          onFocusCapture={() => {
+          onFocusCapture={(event) => {
+            const related = event.relatedTarget;
             if (
               popoverRef.current !== null &&
-              document.activeElement instanceof HTMLElement &&
-              !popoverRef.current.contains(document.activeElement)
+              related instanceof HTMLElement &&
+              related !== document.body &&
+              !popoverRef.current.contains(related)
             ) {
-              previousFocusRef.current = document.activeElement;
+              previousFocusRef.current = related;
             }
             setPausedToastId(visibleToast.id);
           }}

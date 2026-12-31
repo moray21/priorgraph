@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SAMPLE_GRAPHS } from "../fixtures/sampleGraphs";
 import { db } from "../store/db";
@@ -243,6 +243,88 @@ describe("App 統合テスト", () => {
     expect(statusRegion.textContent).toBe("");
     await waitFor(() => {
       expect(statusRegion.textContent).toBe("グラフ全体を表示しました");
+    });
+  });
+
+  it("モバイル幅では縦型予習リストが既定表示となり、グラフ切替・ショートカット（H/Esc）が動作する", async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = (query: string) =>
+      ({
+        matches: query === "(max-width: 767px)",
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }) as MediaQueryList;
+
+    try {
+      const sample1 = SAMPLE_GRAPHS[0];
+      render(<App />);
+
+      await waitFor(() => {
+        expect(screen.getByRole("heading", { level: 1, name: sample1.title })).toBeTruthy();
+        expect(screen.getByRole("region", { name: "学習進捗サマリ" })).toBeTruthy();
+      });
+
+      // サブツールバーの表示形式切替でグラフへ一時切替できる
+      fireEvent.click(screen.getByRole("button", { name: "グラフ" }));
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "全体を表示" })).toBeTruthy();
+      });
+
+      // H で履歴パネルを開き、同期エリアへ到達可能、Esc で閉じる
+      fireEvent.keyDown(window, { key: "h" });
+      expect(screen.getByRole("complementary", { name: "履歴パネル" })).toBeTruthy();
+      expect(screen.getByRole("region", { name: "Google Drive 同期" })).toBeTruthy();
+
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByRole("complementary", { name: "履歴パネル" })).toBeNull();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it("ノード選択・解除では Undo トーストを維持し、マップ切替時のみ破棄する", async () => {
+    const sample1 = SAMPLE_GRAPHS[0];
+    const sample2 = SAMPLE_GRAPHS[1];
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: sample1.title })).toBeTruthy();
+    });
+
+    act(() => {
+      useUiStore.getState().showToast({
+        id: "keep-toast",
+        message: "線形代数を既知にしました",
+        variant: "info",
+        actionLabel: "元に戻す",
+        actionType: "undo",
+        undoRevision: useHistoryStore.getState().revision,
+      });
+    });
+
+    // 同一マップ内のノード選択・解除では破棄されない
+    act(() => {
+      useUiStore.getState().selectNode("custom:multi_head_attention");
+    });
+    expect(useUiStore.getState().toast?.id).toBe("keep-toast");
+
+    act(() => {
+      useUiStore.getState().selectNode(null);
+    });
+    expect(useUiStore.getState().toast?.id).toBe("keep-toast");
+
+    // 別マップへ切り替えたタイミングで破棄される
+    await act(async () => {
+      await useGraphStore.getState().selectGraph(sample2.id);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: sample2.title })).toBeTruthy();
+      expect(useUiStore.getState().toast).toBeNull();
     });
   });
 });

@@ -74,4 +74,29 @@ describe("useUiStore", () => {
     useUiStore.getState().closeNewMapModal();
     expect(useUiStore.getState().isNewMapModalOpen).toBe(false);
   });
+
+  it("mobileViewMode の切替と Undo トースト限定破棄が動作する", () => {
+    expect(useUiStore.getState().mobileViewMode).toBe("list");
+    useUiStore.getState().setMobileViewMode("graph");
+    expect(useUiStore.getState().mobileViewMode).toBe("graph");
+
+    useUiStore.getState().showToast({
+      id: "info-only",
+      message: "情報通知",
+      variant: "info",
+    });
+    useUiStore.getState().dismissUndoToast();
+    expect(useUiStore.getState().toast?.id).toBe("info-only");
+
+    useUiStore.getState().showToast({
+      id: "undo-toast",
+      message: "既知にしました",
+      variant: "info",
+      actionLabel: "元に戻す",
+      actionType: "undo",
+      undoRevision: 3,
+    });
+    useUiStore.getState().dismissUndoToast();
+    expect(useUiStore.getState().toast).toBeNull();
+  });
 });

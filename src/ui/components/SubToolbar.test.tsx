@@ -111,4 +111,35 @@ describe("SubToolbar", () => {
       expect(allButton.getAttribute("aria-pressed")).toBe("false");
     });
   });
+
+  it("モバイル表示時はリスト/グラフ切替を表示し、リスト選択中は状態件数サマリを隠して二重表示を防ぐ", async () => {
+    const { useUiStore } = await import("../../store/uiStore");
+    useUiStore.getState().reset();
+    const sample = SAMPLE_GRAPHS[0];
+    useGraphStore.setState({
+      graphs: [sample],
+      activeGraphId: sample.id,
+      activeGraph: sample,
+      studyPlan: buildStudyPlan({
+        nodes: sample.nodes,
+        edges: sample.edges,
+        targetNodeId: sample.targetNodeId,
+        knownIds: new Set(),
+      }),
+      isHydrated: true,
+    });
+
+    render(<SubToolbar isMobile={true} />);
+    const listButton = screen.getByRole("button", { name: "リスト" });
+    const graphButton = screen.getByRole("button", { name: "グラフ" });
+    expect(listButton.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByText("全 11 件")).toBeNull();
+
+    fireEvent.click(graphButton);
+    await waitFor(() => {
+      expect(useUiStore.getState().mobileViewMode).toBe("graph");
+      expect(screen.getByText("全 11 件")).toBeTruthy();
+    });
+    useUiStore.getState().reset();
+  });
 });

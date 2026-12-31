@@ -23,6 +23,7 @@ PriorGraph の画面構成・インタラクション・アクセシビリティ
 - 現在マップ内のノード件数サマリ（全件数、4 状態それぞれの内訳：`目標` / `未学習` / `既知` / `枝刈り`、および学習ルートの残りステップ数 / 全完了表示）
 - 非同期レイアウト計算中インジケーターおよびエラー時の再計算アクション
 - 表示範囲切替グループ（`すべて表示` / `学習対象のみ`）
+- モバイル幅（`768px` 未満）では実レスポンシブ判定（`useMediaQuery`）に基づき `リスト` / `グラフ` 切替グループを表示し、`リスト` 表示中は `StudyListView` 側と重複する件数サマリを非表示にする（本番ヘッダー除外ルールの「スマホプレビュー切替ボタン」とは別機能）
 
 ### 2.3 React Flow 階層 DAG キャンバス（`src/ui/components/GraphCanvas.tsx`）
 
@@ -37,25 +38,45 @@ PriorGraph の画面構成・インタラクション・アクセシビリティ
 
 ### 2.4 右側フルハイト排他パネル（`src/ui/components/RightPanelDrawer.tsx`）
 
-- トップヘッダー（`TopHeader`）直下から全高で開閉し（狭い画面ではオーバーレイ＋バックドロップ、デスクトップ幅では右カラム固定）、「過去履歴・既知辞書サイドバー（`HistoryKnownPanel.tsx`）」と「ノード詳細パネル（`NodeDetailPanel.tsx`）」を排他切替で表示する（同時表示を禁止）。
+- トップヘッダー（`TopHeader`）直下から全高で開閉し、「過去履歴・既知辞書サイドバー（`HistoryKnownPanel.tsx`）」と「ノード詳細パネル（`NodeDetailPanel.tsx`）」を排他切替で表示する（同時表示を禁止）。
+  - デスクトップ幅（`md` 以上）: 右カラム固定。
+  - モバイル幅（`768px` 未満）: 履歴パネルは**全幅フルハイトオーバーレイ**（`w-full`）、ノード詳細パネルは**ボトムシート**（`max-h-[85dvh]`・上端角丸・セーフエリア余白）＋バックドロップとして表示。
+- 開閉時のフォーカス管理: 閉状態から開く際にトリガー要素を記録してパネルへフォーカスし、`Esc` / 閉じるボタン等で閉じた際に元のトリガー要素へフォーカスを復帰する。
 - **過去履歴・既知辞書サイドバー**（`role="tablist"` / `role="tab"` / `role="tabpanel"`・roving `tabIndex`・`ArrowLeft` / `ArrowRight` / `Home` / `End` キー切替対応）:
   - **保存済みマップタブ**: タイトル・モード・DOI・ノード名による NFKC 正規化検索、ピン留めセクション分離・切替（`updatedAt` 更新＆`dirtyGraphIds` 登録）、逆方向 BFS 枝刈りに連動するリアルタイム進捗バー・残りステップ数表示。閲覧切替（`selectGraph`）のみでは `updatedAt` を更新しない。
   - **既知辞書タブ**: ラベル・Canonical ID・別名検索、既存マップノード候補（`<datalist>`）付きの既知概念追加、マップ使用件数表示（`aliases` 旧 Canonical ID 含む）、アクティブマップ内ノードへの詳細ジャンプ、および未学習戻し。変更はアクティブマップ・全マップ進捗バーへ即時反映される。
+  - **Google Drive 同期・再認証エリア**（`HistorySyncSection.tsx`）: ドロワー下部に常設し、`useSyncStore` の状態・`dirtyCount`・`lastSyncAt`・`errorMessage` と同期/再認証アクションボタン（`auth_required` 時は「再認証する」強調表示）を配置。OAuth / Drive API 実処理は `#13` で接続予定。
 - **ノード詳細パネル**:
-  - ステータスバッジ・学習ステップ・深さ・Canonical ID・安全な外部参照リンク（`http:` / `https:` のみ）・既知トグルボタンを表示。
-  - 要約・なぜ必要か・KaTeX ブロック数式（`FormulaBlock.tsx`、`trust: false` かつパース失敗時は生 TeX フォールバック表示）・前提知識/依存先ノード一覧（クリックで排他パネル内のまま対象ノード詳細へ移動）。
+  - ステータスバッジ・学習ステップ・深さ・Canonical ID・安全な外部参照リンク（`http:` / `https:` のみ）・既知トグルボタン（Undo トースト連携）を表示。
+  - 要約・なぜ必要か・KaTeX ブロック数式（`FormulaBlock.tsx`、`trust: false` かつパース失敗時は生 TeX フォールバック表示・`overflow-x-auto`）・前提知識/依存先ノード一覧（クリックで排他パネル内のまま対象ノード詳細へ移動）。
   - Markdown コピーボタン（Async Clipboard API、未対応・拒否時は一時 `<textarea>` + `document.execCommand("copy")` フォールバック、成功/失敗のアイコン・ラベル・ライブリージョン通知）。
 
-### 2.5 初回サンプルマップと閲覧時の `updatedAt` 制御
+### 2.5 モバイル縦型予習リスト & トースト Undo（`StudyListView.tsx`, `ToastViewport.tsx`）
+
+- モバイル幅（`768px` 未満）のデフォルト表示として、`studyPlan.studyOrder`（逆方向 BFS 枝刈り＋決定論的 Kahn 法）に従った `<ol>` 縦型予習リストを表示する。
+- 先頭に進捗ヘッダー（残りステップ数・習得数/全件・進捗 %・`role="progressbar"`・4 状態内訳）を単一配置し、`layoutScope === "all"` 時は既知・枝刈り済みノードを折りたたみ可能な `<ul>` セクションで表示する。
+- 各行の詳細ボタン・既知チェックボタンは `min-h-11`（`44px` 以上）のタップ領域を確保する。
+- `StudyListView` / `NodeDetailPanel` での既知トグル時は、画面下部固定の `ToastViewport`（`popover="manual"` 漸進対応・ホバー/フォーカス時は自動消去 6 秒を一時停止・モーダル表示中は抑止）に「元に戻す（Undo）」ボタン付きトーストを表示する。
+- `historyStore.revision` を用いて、別の履歴操作・手動 Undo/Redo・マップ切替が起きた場合は古い Undo トーストを自動破棄し、誤巻き戻しを防ぐ。
+
+### 2.6 初回サンプルマップと閲覧時の `updatedAt` 制御
 
 - `src/fixtures/sampleGraphs.ts` に正規化済みサンプルマップ 2 件（Transformer 論文・Grover 探索アルゴリズム、共通ノード `wd:Q82571`）を同梱
 - IndexedDB の `graphs` テーブルが完全に空（論理削除 tombstone も 0 件）の場合のみ初回シードする
 - マップの閲覧・選択切替（`selectGraph`）のみでは `updatedAt` を更新せず、LWW 同期の `dirtyGraphIds` にも登録しない
 
+### 2.7 PC 向けキーボードショートカット（`src/ui/hooks/useGlobalShortcuts.ts`）
+
+- `Cmd/Ctrl + Z`: 統合 Undo（成功時に Undo トーストを破棄しライブリージョン通知）
+- `Cmd/Ctrl + Shift + Z` / `Ctrl + Y`: 統合 Redo
+- `Esc`: 開いている右側パネルを閉じる（モーダル表示中はネイティブ `<dialog>` に委ねる）
+- `H`: 履歴パネルの表示切替（修飾キーなし）
+- `input` / `textarea` / `select` / `contenteditable` フォーカス中、IME 変換中（`isComposing` / `keyCode === 229`）、`event.repeat`、新規マップ作成モーダル表示中は無効化する。
+
 ## 3. UI・アクセシビリティ方針
 
-- Tailwind CSS v4 によるレスポンシブ設計
-- セマンティックランドマーク（`<header>`, `<main>`, `<aside>`）、ネイティブ `<dialog>` / `<button>`、明確な `:focus-visible` アウトライン、単一の `role="status"` ライブリージョン
+- Tailwind CSS v4 によるレスポンシブ設計（`390px` 幅で横スクロール崩れなし）
+- セマンティックランドマーク（`<header>`, `<main>`, `<aside>`, 通知用 `role="region"`）、ネイティブ `<dialog>` / `<button>`、明確な `:focus-visible` アウトライン、単一の `role="status"` ライブリージョン（トースト側へ二重に `role="status"` を重ねない）
 - `prefers-reduced-motion: reduce` 時はアニメーション時間 `0ms` に抑制
 - `document.title` をアクティブマップ名に連動更新
 - PWA としてオフラインでも基本閲覧・操作できる構成を志向

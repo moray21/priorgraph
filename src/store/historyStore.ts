@@ -27,6 +27,8 @@ export interface HistoryStoreState {
   canRedo: boolean;
   // 非グラフ操作で future が消えたとき zundo の futureStates もクリアするための単調カウンタ
   clearGraphFutureNonce: number;
+  // Undo トーストが別操作を取り消さないよう整合確認に用いる単調増加リビジョン
+  revision: number;
 
   pushGraphEntry: (graphId: string) => void;
   pushKnownEntry: (entry: KnownHistoryEntryInput) => void;
@@ -69,6 +71,7 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
   canUndo: false,
   canRedo: false,
   clearGraphFutureNonce: 0,
+  revision: 0,
 
   pushGraphEntry(graphId: string): void {
     set((state) => {
@@ -78,6 +81,7 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
         future: [],
         canUndo: past.length > 0,
         canRedo: false,
+        revision: state.revision + 1,
       };
     });
   },
@@ -101,6 +105,7 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
         canUndo: past.length > 0,
         canRedo: false,
         clearGraphFutureNonce: state.clearGraphFutureNonce + 1,
+        revision: state.revision + 1,
       };
     });
   },
@@ -118,6 +123,7 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
       future: nextFuture,
       canUndo: nextPast.length > 0,
       canRedo: nextFuture.length > 0,
+      revision: state.revision + 1,
     });
     return entry;
   },
@@ -135,6 +141,7 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
       future: nextFuture,
       canUndo: nextPast.length > 0,
       canRedo: nextFuture.length > 0,
+      revision: state.revision + 1,
     });
     return entry;
   },
@@ -148,6 +155,7 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
         future: nextFuture,
         canUndo: nextPast.length > 0,
         canRedo: nextFuture.length > 0,
+        revision: state.revision + 1,
       };
     });
   },
@@ -159,6 +167,7 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
       canUndo: false,
       canRedo: false,
       clearGraphFutureNonce: state.clearGraphFutureNonce + 1,
+      revision: state.revision + 1,
     }));
   },
 }));

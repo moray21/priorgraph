@@ -7,6 +7,9 @@ export type RightPanelMode = "closed" | "history" | "nodeDetail";
 /** 履歴パネル内のタブ */
 export type HistoryPanelTab = "graphs" | "known";
 
+/** モバイル幅時のメイン領域表示モード（既定は縦型予習リスト） */
+export type MobileViewMode = "list" | "graph";
+
 /** トースト通知の種別 */
 export type UiToastVariant = "info" | "success" | "warning" | "error";
 
@@ -17,6 +20,8 @@ export interface UiToast {
   variant: UiToastVariant;
   actionLabel?: string;
   actionType?: "undo";
+  /** Undo トースト生成時点の historyStore.revision（別操作の誤巻き戻し防止用） */
+  undoRevision?: number;
 }
 
 /** UI 状態管理ストアの型 */
@@ -24,6 +29,7 @@ export interface UiStoreState {
   rightPanel: RightPanelMode;
   selectedNodeId: CanonicalId | null;
   historyTab: HistoryPanelTab;
+  mobileViewMode: MobileViewMode;
   historySearchQuery: string;
   knownSearchQuery: string;
   isNewMapModalOpen: boolean;
@@ -34,12 +40,14 @@ export interface UiStoreState {
   selectNode: (nodeId: CanonicalId | null) => void;
   closeRightPanel: () => void;
   setHistoryTab: (tab: HistoryPanelTab) => void;
+  setMobileViewMode: (mode: MobileViewMode) => void;
   setHistorySearchQuery: (query: string) => void;
   setKnownSearchQuery: (query: string) => void;
   openNewMapModal: () => void;
   closeNewMapModal: () => void;
   showToast: (toast: UiToast) => void;
   dismissToast: (id?: string) => void;
+  dismissUndoToast: () => void;
   reset: () => void;
 }
 
@@ -48,6 +56,7 @@ function getInitialUiSlice() {
     rightPanel: "closed" as RightPanelMode,
     selectedNodeId: null as CanonicalId | null,
     historyTab: "graphs" as HistoryPanelTab,
+    mobileViewMode: "list" as MobileViewMode,
     historySearchQuery: "",
     knownSearchQuery: "",
     isNewMapModalOpen: false,
@@ -56,7 +65,7 @@ function getInitialUiSlice() {
 }
 
 /**
- * 右側パネル排他状態・検索クエリ・モーダル・トーストを管理する UI ストア。
+ * 右側パネル排他状態・モバイル表示モード・検索クエリ・モーダル・トーストを管理する UI ストア。
  * 「過去履歴・既知辞書」と「ノード詳細」が同時表示されない不変条件を保持する。
  */
 export const useUiStore = create<UiStoreState>((set) => ({
@@ -104,6 +113,10 @@ export const useUiStore = create<UiStoreState>((set) => ({
     set({ historyTab: tab });
   },
 
+  setMobileViewMode(mode: MobileViewMode): void {
+    set({ mobileViewMode: mode });
+  },
+
   setHistorySearchQuery(query: string): void {
     set({ historySearchQuery: query });
   },
@@ -134,6 +147,10 @@ export const useUiStore = create<UiStoreState>((set) => ({
       }
       return { toast: null };
     });
+  },
+
+  dismissUndoToast(): void {
+    set((state) => (state.toast?.actionType === "undo" ? { toast: null } : state));
   },
 
   reset(): void {

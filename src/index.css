@@ -7,14 +7,19 @@
   border-radius: 0.75rem;
 }
 
-/* モーション軽減設定時はエッジ・パネル遷移を抑制する */
+/* モーション軽減設定時はエッジ・パネル・シート・トーストの遷移を抑制する */
 @media (prefers-reduced-motion: reduce) {
-  .react-flow__edge-path {
+  .react-flow__edge-path,
+  .priorgraph-drawer-enter,
+  .priorgraph-sheet-enter,
+  .priorgraph-panel-content-enter,
+  .priorgraph-toast-enter {
+    animation: none;
     transition: none;
   }
 }
 
-/* モーション許可環境のみ右側ドロワーとコンテンツ切替の軽量アニメーションを有効化する */
+/* モーション許可環境のみドロワー・ボトムシート・トーストの軽量アニメーションを有効化する */
 @media (prefers-reduced-motion: no-preference) {
   @keyframes priorgraph-drawer-enter {
     from {
@@ -24,6 +29,17 @@
     to {
       opacity: 1;
       transform: translateX(0);
+    }
+  }
+
+  @keyframes priorgraph-sheet-enter {
+    from {
+      opacity: 0;
+      transform: translateY(18px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
     }
   }
 
@@ -38,12 +54,47 @@
     }
   }
 
+  @keyframes priorgraph-toast-enter {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
   .priorgraph-drawer-enter {
     animation: priorgraph-drawer-enter 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
+  .priorgraph-sheet-enter {
+    animation: priorgraph-sheet-enter 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
   .priorgraph-panel-content-enter {
     animation: priorgraph-panel-content-enter 150ms ease-out;
+  }
+
+  .priorgraph-toast-enter {
+    animation: priorgraph-toast-enter 160ms ease-out;
+  }
+}
+
+/* Popover API 利用時でも固定トースト配置を崩さないためのリセット（utilities より低優先度に置く） */
+@layer components {
+  .priorgraph-toast-popover {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    overflow: visible;
+    inset: auto;
+  }
+
+  .priorgraph-toast-popover:is(:popover-open, .\:popover-open) {
+    display: block;
   }
 }
 

@@ -54,3 +54,30 @@ PriorGraph の DAG 正規化・既知枝刈り・予習ルート算出に関す�
 
 1. 外部抽出・手動編集で得たグラフに対し `normalizeDag(nodes, edges)` を適用して正規化 DAG を得る。
 2. 既知辞書変更・目標切替時に `buildStudyPlan({ nodes, edges, targetNodeId, knownIds })` を呼び出し、UI 4 状態・深さ・最短予習順序を再計算する。
+
+## 6. RefD 軽量スコアラーと wikitext リンク抽出（`src/domain/refd.ts`）
+
+Wikipedia 記事間の前提向き（`A -> B` =「`A` が `B` の前提」）を軽量に推定する純粋ドメイン層モジュールです（`./schema` からの型参照のみ）。
+
+### 6.1 wikitext リンク抽出（`extractWikiLinks`）
+
+- **ノイズ除去**: HTML コメント（`<!-- ... -->`）・`<nowiki>`・`<ref>`・`<math>`・`<syntaxhighlight>`・`<source>`・`<code>`・`<pre>` を除外する。
+- **リード部・終端セクション**: 最初のレベル 2 見出しより前を `L_lead` とし、関連項目・脚注・参考文献・外部リンク・出典・注釈（および英語相当の `See also` / `References` 等）以降を本文 `L` から除外する。不変条件として `L_lead ⊆ L` を保証する。
+- **除外リンク**: 空・`#anchor` のみ・先頭コロン付き名前空間・MediaWiki 除外名前空間（`Category:` / `File:` / `Help:` 等、日本語別名含む）・言語間リンク（小文字 2〜3 文字コード + サブタグ / `simple:`）・自己リンクを除外する。
+- **タイトル正規化（`normalizeWikiTitle`）**: `#section` 除去、連続空白・アンダースコアの単一 `_` 統一、先頭 ASCII 英小文字の大文字化を行う。
+
+### 6.2 方向スコア算出（`scoreRefdPair` / `buildRefdEdges`）
+
+- **スタブ対策定数**: `REFD_STUB_SMOOTHING = 10`
+- **デフォルト重み（`REFD_WEIGHTS`）**: `leadLink: 0.45`, `bodyLink: 0.2`, `asymmetricCoverage: 0.35`, `tocOrder: 0.25`
+- **最小採用確信度**: `REFD_MIN_WEIGHT = 0.15`
+- **非対称包含率**:
+  - `coverageAInB = |L(A) ∩ L(B)| / (|L(A)| + REFD_STUB_SMOOTHING)`
+  - `coverageBInA = |L(A) ∩ L(B)| / (|L(B)| + REFD_STUB_SMOOTHING)`
+  - `asymmetricCoverage = coverageAInB - coverageBInA`
+- **直接リンク / 目次順ゲート**:
+  - 直接リンク（`B` が `A` をリンク、または `A` が `B` をリンク）も任意の目次順ヒント（`tocOrderHint: -1 | 0 | 1`）も無いペアは `gatePassed: false`, `direction: null`, `weight: 0` とする。
+- **クリップ位置修正**:
+  - 個別項を早期クリップせず、未クリップのまま `rawDirectionScore = leadDiff * leadLink + bodyDiff * bodyLink + asymmetricCoverage * asymmetricCoverageWeight + tocOrderHint * tocOrder` を合算する。
+  - `gatePassed` と符号（`±WEIGHT_EPSILON` 超）から向きを確定した後で、最終的に `directionScore` を `[-1, 1]`、`weight` を `[0, 1]` へクリップする。
+- **根拠種別（`PrerequisiteEdge.evidence`）**: 直接リンクを含む場合は `"refd"`、目次順ヒントのみの場合は `"toc_order"` を付与する。

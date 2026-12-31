@@ -1,0 +1,104 @@
+{
+  "concepts": [
+    {
+      "id": "wd:Q82571",
+      "title": "Linear_algebra",
+      "leadLinks": ["Vector_space", "Scalar_(mathematics)"],
+      "bodyLinks": [
+        "Vector_space",
+        "Scalar_(mathematics)",
+        "System_of_linear_equations",
+        "Linear_map",
+        "Inner_product_space",
+        "Norm_(mathematics)"
+      ]
+    },
+    {
+      "id": "wd:Q44337",
+      "title": "Matrix_(mathematics)",
+      "leadLinks": ["Linear_algebra", "Number", "Row_and_column"],
+      "bodyLinks": [
+        "Linear_algebra",
+        "Number",
+        "Row_and_column",
+        "Vector_space",
+        "Scalar_(mathematics)",
+        "Linear_map",
+        "System_of_linear_equations",
+        "Determinant",
+        "Invertible_matrix",
+        "Gaussian_elimination",
+        "Tensor",
+        "Graph_theory",
+        "Computer_graphics"
+      ]
+    },
+    {
+      "id": "wd:Q190524",
+      "title": "Eigenvalues_and_eigenvectors",
+      "leadLinks": ["Linear_algebra", "Linear_map", "Vector_space"],
+      "bodyLinks": [
+        "Linear_algebra",
+        "Linear_map",
+        "Vector_space",
+        "Matrix_(mathematics)",
+        "Determinant",
+        "Invertible_matrix",
+        "Characteristic_polynomial",
+        "Scalar_(mathematics)",
+        "System_of_linear_equations",
+        "Inner_product_space",
+        "Spectral_theorem",
+        "Diagonalizable_matrix",
+        "Singular_value_decomposition",
+        "Quantum_mechanics",
+        "Differential_equation",
+        "Markov_chain",
+        "Stability_theory",
+        "Vibration"
+      ]
+    },
+    {
+      "id": "wd:Q2873",
+      "title": "Principal_component_analysis",
+      "leadLinks": ["Eigenvalues_and_eigenvectors", "Covariance_matrix", "Statistics"],
+      "bodyLinks": [
+        "Eigenvalues_and_eigenvectors",
+        "Covariance_matrix",
+        "Statistics",
+        "Linear_algebra",
+        "Matrix_(mathematics)",
+        "Vector_space",
+        "Singular_value_decomposition",
+        "Variance",
+        "Orthogonal_transformation",
+        "Dimensionality_reduction",
+        "Machine_learning",
+        "Data_compression",
+        "Feature_extraction",
+        "Cluster_analysis",
+        "Correlation",
+        "Standard_deviation",
+        "Inner_product_space",
+        "Spectral_theorem",
+        "Determinant",
+        "Linear_map",
+        "Diagonalizable_matrix",
+        "Scalar_(mathematics)",
+        "Multivariate_normal_distribution"
+      ]
+    },
+    {
+      "id": "wiki:en:Stub_topic",
+      "title": "Stub_topic",
+      "leadLinks": ["Eigenvalues_and_eigenvectors"],
+      "bodyLinks": ["Eigenvalues_and_eigenvectors", "Linear_algebra"]
+    },
+    {
+      "id": "wiki:en:Unlinked_overlap",
+      "title": "Unlinked_overlap",
+      "leadLinks": ["Vector_space"],
+      "bodyLinks": ["Vector_space", "Scalar_(mathematics)", "Linear_map", "Determinant"]
+    }
+  ]
+}

@@ -14,7 +14,7 @@ PriorGraph の画面構成・インタラクション・アクセシビリティ
 - アクティブマップ名（`flex-1 min-w-0` で省略表示し、`title` 属性で全文を参照可能）と生成モードバッジ（概念 / 論文 / 記事 / 書籍）
 - 統合 Undo / Redo ボタン（`useUndoRedo` 接続）
 - 同期ステータスボタン（`useSyncStore` 接続。状態に応じたアイコン・ラベル・dirty 件数表示、クリックで同期トリガ）
-- 新規作成ボタン（ネイティブ `<dialog>` モーダル起動、`#12` で抽出パイプライン接続予定）
+- 新規作成ボタン（ネイティブ `<dialog>` モーダル `NewMapModal.tsx` 起動、4 モード抽出パイプライン接続済み）
 - 右側履歴トグルボタン（`aria-pressed` / `aria-controls="priorgraph-right-panel"` 付き）
 - **本番除外ルール**: プリセットプルダウンおよび UI モック確認用のスマホプレビュー切替ボタンは本番ヘッダーから除外する。開発時の確認用サンプル切替 UI のみ `import.meta.env.DEV`（`showDevTools`）限定とする。
 
@@ -49,6 +49,7 @@ PriorGraph の画面構成・インタラクション・アクセシビリティ
 - **ノード詳細パネル**:
   - ステータスバッジ・学習ステップ・深さ・Canonical ID・安全な外部参照リンク（`http:` / `https:` のみ）・既知トグルボタン（Undo トースト連携）を表示。
   - 要約・なぜ必要か・KaTeX ブロック数式（`FormulaBlock.tsx`、`trust: false` かつパース失敗時は生 TeX フォールバック表示・`overflow-x-auto`）・前提知識/依存先ノード一覧（クリックで排他パネル内のまま対象ノード詳細へ移動）。
+  - 未展開ノード（`expanded: false`）には「さらに前提を展開」ボタンを表示し、`src/infra/pipeline.ts` の 1 ホップ遅延展開（最大 6 ノード）と `graphStore.mergeExpandedSubgraph`（Undo 対応）・`knownStore.promoteCanonicalId` 呼び出しを実行する。
   - Markdown コピーボタン（Async Clipboard API、未対応・拒否時は一時 `<textarea>` + `document.execCommand("copy")` フォールバック、成功/失敗のアイコン・ラベル・ライブリージョン通知）。
 
 ### 2.5 モバイル縦型予習リスト & トースト Undo（`StudyListView.tsx`, `ToastViewport.tsx`）
@@ -72,6 +73,14 @@ PriorGraph の画面構成・インタラクション・アクセシビリティ
 - `Esc`: 開いている右側パネルを閉じる（モーダル表示中はネイティブ `<dialog>` に委ねる）
 - `H`: 履歴パネルの表示切替（修飾キーなし）
 - `input` / `textarea` / `select` / `contenteditable` フォーカス中、IME 変換中（`isComposing` / `keyCode === 229`）、`event.repeat`、新規マップ作成モーダル表示中は無効化する。
+
+### 2.8 新規マップ作成モーダル & オンデマンド遅延展開（`NewMapModal.tsx`, `src/infra/pipeline.ts`）
+
+- ネイティブ `<dialog>`（`showModal()`・`closedby` 漸進対応＋非対応環境向けライトディスミス・`dialog:modal` / `dialog::backdrop` の `overscroll-behavior: contain`・`Esc` キャンセル対応）で 4 モード（`concept` / `paper` / `article` / `book`）を `role="tablist"` / roving `tabIndex` / 矢印キー切替で提供する。
+- 初回上限は `PIPELINE_DEFAULT_MAX_NODES = 18`（論文モードは `OPENALEX_DEFAULT_MAX_CITATION_NODES = 20`）・`PIPELINE_DEFAULT_MAX_DEPTH = 2`（目標=0 の最大 3 層）・`PIPELINE_DEFAULT_LINKS_PER_NODE = 5`。
+- 論文モードは DOI / arXiv ID / 論文 URL および PDF ファイル選択（未検出時は記事モード自動切替）に対応し、折りたたみの詳細設定で任意 OpenAlex API キー（端末ローカル `localStorage` 限定・Drive 同期対象外・`apiCache` 非保存）とレート制限残量（`dailyRemainingUsd` / `dailyBudgetUsd` / `resetInSeconds`）を扱える。
+- モーダル表示中の進捗・`AbortController` キャンセル・CORS フォールバック（ワンクリックでテキスト貼付／PDF 選択へ切替）・PDF 解析エラー・OpenAlex 429/403 エラーはモーダル内インライン表示とし、生成完了および遅延展開の結果・部分失敗通知は `ToastViewport` へ表示する。
+- 遅延展開の `expanded` 更新方針は「完全失敗時は `expanded: false` を維持して再試行可能」「0 件ヒット時は `expanded: true` 化」「部分失敗時は取得分マージ＋警告トースト」とする。
 
 ## 3. UI・アクセシビリティ方針
 

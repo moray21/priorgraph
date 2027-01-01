@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { hydrateStores, useGraphStore, useUiStore } from "../store";
 import { GraphCanvas } from "./components/GraphCanvas";
-import { NewMapModalPlaceholder } from "./components/NewMapModalPlaceholder";
+import { NewMapModal } from "./components/NewMapModal";
 import { RightPanelDrawer } from "./components/RightPanelDrawer";
 import { StudyListView } from "./components/StudyListView";
 import { SubToolbar } from "./components/SubToolbar";
@@ -93,7 +93,7 @@ export function App() {
       </div>
 
       <ToastViewport onAnnounce={handleAnnounce} />
-      <NewMapModalPlaceholder />
+      <NewMapModal onAnnounce={handleAnnounce} />
 
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement}

@@ -138,6 +138,7 @@ export function filterAndSortHistoryGraphs(
             graph.mode,
             graph.sourceMeta.rawInput,
             graph.sourceMeta.doi,
+            graph.sourceMeta.arxivId,
             ...graph.nodes.map((node) => node.label),
           ];
           return candidates.some(

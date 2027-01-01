@@ -76,6 +76,7 @@ export const SourceMetaSchema = z.object({
   rawInput: z.string().optional(),
   url: HttpUrlSchema.optional(),
   doi: z.string().optional(),
+  arxivId: z.string().optional(),
   authors: z.array(z.string()).optional(),
   publishedYear: z.number().int().optional(),
 });

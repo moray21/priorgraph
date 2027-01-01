@@ -1,0 +1,14 @@
+{
+  "japaneseArticleText": "Transformerは自己注意機構（Self-Attention）と層正規化を用いた深層学習モデルである。自己注意機構は系列内のトークン間の依存関係を並列計算でき、従来の再帰ニューラルネットワークの課題を解決した。さらに残差接続と位置エンコーディングにより、長い文脈でも安定した勾配伝播を実現する。Transformerの自己注意機構を理解するためには、行列積やソフトマックス関数などの線形代数の基礎も欠かせない。詳しくは https://example.com/transformer-intro を参照。",
+  "technicalBookToc": "まえがき\n第1章 確率論の基礎\n  1.1 条件付き確率とベイズの定理 ...... 12\n  1.2 確率分布と期待値 ...... 28\n第2章 線形代数と最適化\n  2.1 行列積と固有値分解 ...... 45\n  2.2 勾配降下法 ...... 62\n第3章 ニューラルネットワーク\n  3.1 誤差逆伝播法 ...... 88\n  3.2 層正規化と残差接続 ...... 104\n参考文献\n索引\nあとがき",
+  "japanesePdfFallbackPages": [
+    "第1回 量子計算入門\n重ね合わせ状態と量子ビットの基本概念について整理する。",
+    "量子ゲートはユニタリ行列で表現され、アダマールゲートとCNOTゲートが基本となる。",
+    "グローバーの探索アルゴリズムはオラクルと拡散演算子を用いて二次高速化を達成する。"
+  ],
+  "paperPdfWithDoiPages": [
+    "Attention Is All You Need\nDOI: https://doi.org/10.48550/arXiv.1706.03762\nAbstract: The dominant sequence transduction models are based on complex recurrent or convolutional neural networks.",
+    "Section 2 Background\narXiv:1706.03762v7 [cs.CL]"
+  ],
+  "sampleArticleHtml": "<!doctype html><html lang=\"ja\"><head><title>自己注意機構の解説</title><meta property=\"og:title\" content=\"自己注意機構の解説\"></head><body><nav>メニュー ホーム 設定</nav><script>console.log('noise')</script><article><h1>自己注意機構の解説</h1><p>自己注意機構はTransformerの核となる仕組みである。クエリ、キー、バリューの行列積とソフトマックス関数で重み付き和を計算する。残差接続と層正規化を組み合わせる。</p></article><footer>Copyright Example</footer></body></html>"
+}

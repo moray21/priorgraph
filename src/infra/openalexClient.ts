@@ -1,3 +1,4 @@
+import { normalizeArxivId } from "../domain/identifier";
 import {
   buildCitationGraph,
   extractShortOpenAlexWorkId,
@@ -133,12 +134,20 @@ export interface OpenAlexClient {
     rawDoi: string,
     options?: OpenAlexCallOptions,
   ) => Promise<OpenAlexWorkSummary | null>;
+  fetchWorkByArxivId: (
+    rawArxivId: string,
+    options?: OpenAlexCallOptions,
+  ) => Promise<OpenAlexWorkSummary | null>;
   fetchWorksByIds: (
     rawIds: readonly string[],
     options?: OpenAlexCallOptions,
   ) => Promise<Map<string, OpenAlexWorkSummary | null>>;
   buildCitationGraphFromDoi: (
     rawDoi: string,
+    options?: BuildCitationGraphCallOptions,
+  ) => Promise<CitationGraphResult | null>;
+  buildCitationGraphFromArxivId: (
+    rawArxivId: string,
     options?: BuildCitationGraphCallOptions,
   ) => Promise<CitationGraphResult | null>;
   buildCitationGraphFromWorkId: (
@@ -172,6 +181,10 @@ function buildWorkCacheKey(workId: string): string {
 
 function buildDoiCacheKey(normalizedDoi: string): string {
   return `openalex:doi:${normalizedDoi}`;
+}
+
+function buildArxivCacheKey(normalizedArxivId: string): string {
+  return `openalex:arxiv:${normalizedArxivId}`;
 }
 
 function isValidCachedWork(payload: unknown): payload is CachedWorkPayload {
@@ -789,6 +802,100 @@ export function createOpenAlexClient(options: OpenAlexClientOptions = {}): OpenA
     return work;
   }
 
+  async function fetchWorkByArxivId(
+    rawArxivId: string,
+    callOptions: OpenAlexCallOptions = {},
+  ): Promise<OpenAlexWorkSummary | null> {
+    const normalizedArxivId = normalizeArxivId(rawArxivId);
+    if (!normalizedArxivId) {
+      return null;
+    }
+
+    const nowDate = nowFn();
+    const nowIso = nowDate.toISOString();
+    const arxivCacheKey = buildArxivCacheKey(normalizedArxivId);
+    const arxivCacheHits = await readCacheMap([arxivCacheKey], isValidCachedDoi, nowIso);
+    const cachedArxiv = arxivCacheHits.get(arxivCacheKey);
+
+    if (cachedArxiv) {
+      if (cachedArxiv.status === "missing") {
+        return null;
+      }
+      const workCacheKey = buildWorkCacheKey(cachedArxiv.workId);
+      const workCacheHits = await readCacheMap([workCacheKey], isValidCachedWork, nowIso);
+      const cachedWork = workCacheHits.get(workCacheKey);
+      if (cachedWork) {
+        return cachedWork.status === "ok" ? cachedWork.work : null;
+      }
+      return fetchWorkById(cachedArxiv.workId, callOptions);
+    }
+
+    // OpenAlex は /works/arxiv:<id> で新形式・旧形式・arXiv DOI を解決可能
+    const arxivIdentifier = encodeURIComponent(`arxiv:${normalizedArxivId}`);
+    const raw = await fetchJsonWithRetry<OpenAlexRawWork>(
+      buildSingletonUrl(arxivIdentifier),
+      callOptions.signal,
+      true,
+    );
+
+    const writeDate = nowFn();
+    if (!raw) {
+      await targetDb.apiCache.put(
+        buildCacheEntry(
+          arxivCacheKey,
+          { status: "missing", requestedId: normalizedArxivId },
+          writeDate,
+          ttlMs,
+        ),
+      );
+      return null;
+    }
+
+    const work = normalizeOpenAlexWork(raw);
+    if (!work) {
+      await targetDb.apiCache.put(
+        buildCacheEntry(
+          arxivCacheKey,
+          { status: "missing", requestedId: normalizedArxivId },
+          writeDate,
+          ttlMs,
+        ),
+      );
+      return null;
+    }
+
+    const entries: ApiCacheEntry[] = [
+      buildCacheEntry(buildWorkCacheKey(work.workId), { status: "ok", work }, writeDate, ttlMs),
+      buildCacheEntry(arxivCacheKey, { status: "ok", workId: work.workId }, writeDate, ttlMs),
+    ];
+    if (work.doi) {
+      entries.push(
+        buildCacheEntry(
+          buildDoiCacheKey(work.doi),
+          { status: "ok", workId: work.workId },
+          writeDate,
+          ttlMs,
+        ),
+      );
+    }
+    if (work.arxivId) {
+      const canonicalArxiv = normalizeArxivId(work.arxivId);
+      if (canonicalArxiv && canonicalArxiv !== normalizedArxivId) {
+        entries.push(
+          buildCacheEntry(
+            buildArxivCacheKey(canonicalArxiv),
+            { status: "ok", workId: work.workId },
+            writeDate,
+            ttlMs,
+          ),
+        );
+      }
+    }
+    await targetDb.apiCache.bulkPut(entries);
+
+    return work;
+  }
+
   async function fetchWorksByIds(
     rawIds: readonly string[],
     callOptions: OpenAlexCallOptions = {},
@@ -924,6 +1031,14 @@ export function createOpenAlexClient(options: OpenAlexClientOptions = {}): OpenA
     return buildGraphFromRoot(rootWork, callOptions);
   }
 
+  async function buildCitationGraphFromArxivId(
+    rawArxivId: string,
+    callOptions: BuildCitationGraphCallOptions = {},
+  ): Promise<CitationGraphResult | null> {
+    const rootWork = await fetchWorkByArxivId(rawArxivId, { signal: callOptions.signal });
+    return buildGraphFromRoot(rootWork, callOptions);
+  }
+
   async function buildCitationGraphFromWorkId(
     rawWorkId: string,
     callOptions: BuildCitationGraphCallOptions = {},
@@ -935,8 +1050,10 @@ export function createOpenAlexClient(options: OpenAlexClientOptions = {}): OpenA
   return {
     fetchWorkById,
     fetchWorkByDoi,
+    fetchWorkByArxivId,
     fetchWorksByIds,
     buildCitationGraphFromDoi,
+    buildCitationGraphFromArxivId,
     buildCitationGraphFromWorkId,
   };
 }

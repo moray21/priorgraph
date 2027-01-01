@@ -15,7 +15,9 @@ export interface SyncStateRecord {
   key: typeof SYNC_STATE_SINGLETON_KEY;
   lastSyncAt: string | null;
   driveFolderId: string | null;
+  graphsFolderId?: string | null; // graphs サブフォルダ ID
   knownFileId: string | null;
+  knownRemoteModifiedTime?: string | null; // known_concepts.json の Drive modifiedTime（時計ズレ対策）
   graphFileMap: Record<string, string>; // graphId -> driveFileId
   remoteModifiedTimeMap: Record<string, string>; // graphId -> Drive modifiedTime（時計ズレ対策）
   dirtyKnown: boolean;
@@ -30,7 +32,9 @@ export function createDefaultSyncState(): SyncStateRecord {
     key: SYNC_STATE_SINGLETON_KEY,
     lastSyncAt: null,
     driveFolderId: null,
+    graphsFolderId: null,
     knownFileId: null,
+    knownRemoteModifiedTime: null,
     graphFileMap: {},
     remoteModifiedTimeMap: {},
     dirtyKnown: false,

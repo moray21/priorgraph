@@ -24,6 +24,23 @@ export interface ClearDirtyFlagsOptions {
   graphIds?: string[];
 }
 
+/** syncState テーブルのメタデータ部分更新パラメータ */
+export interface SyncMetadataPatch {
+  lastSyncAt?: string | null;
+  driveFolderId?: string | null;
+  graphsFolderId?: string | null;
+  knownFileId?: string | null;
+  knownRemoteModifiedTime?: string | null;
+  graphFileMap?: Record<string, string>;
+  remoteModifiedTimeMap?: Record<string, string>;
+}
+
+/** Google Drive 接続・解除ハンドラ */
+export interface SyncAuthHandlers {
+  connect: () => Promise<void>;
+  disconnect: () => Promise<void>;
+}
+
 /** SyncStore の状態とアクション */
 export interface SyncStoreState {
   status: SyncStatus;
@@ -38,9 +55,15 @@ export interface SyncStoreState {
   markKnownDirty: (targetDb?: PriorGraphDB) => Promise<void>;
   markGraphDirty: (graphId: string, targetDb?: PriorGraphDB) => Promise<void>;
   clearDirtyFlags: (options?: ClearDirtyFlagsOptions, targetDb?: PriorGraphDB) => Promise<void>;
+  updateSyncMetadata: (
+    patch: SyncMetadataPatch,
+    targetDb?: PriorGraphDB,
+  ) => Promise<SyncStateRecord>;
   setStatus: (status: SyncStatus, errorMessage?: string | null) => void;
   setSignedIn: (signedIn: boolean) => void;
   triggerSync: () => Promise<void>;
+  connectSync: () => Promise<void>;
+  disconnectSync: () => Promise<void>;
   reset: () => void;
 }
 
@@ -48,10 +71,16 @@ const syncWriteQueue = createSerialQueue();
 
 // #13 の Google Drive 同期実装を後から接続するためのフック
 let registeredSyncHandler: (() => Promise<void>) | null = null;
+let registeredAuthHandlers: SyncAuthHandlers | null = null;
 
 /** 外部同期エンジン（#13）から triggerSync の実処理を登録する */
 export function registerSyncHandler(handler: (() => Promise<void>) | null): void {
   registeredSyncHandler = handler;
+}
+
+/** 外部同期エンジン（#13）から Google Drive 接続・解除ハンドラを登録する */
+export function registerSyncAuthHandlers(handlers: SyncAuthHandlers | null): void {
+  registeredAuthHandlers = handlers;
 }
 
 async function mutateSyncStateInDb(
@@ -163,6 +192,33 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
     });
   },
 
+  async updateSyncMetadata(
+    patch: SyncMetadataPatch,
+    targetDb: PriorGraphDB = db,
+  ): Promise<SyncStateRecord> {
+    const updated = await syncWriteQueue.enqueue(async () => {
+      return mutateSyncStateInDb(targetDb, (current) => ({
+        ...current,
+        ...(patch.lastSyncAt !== undefined ? { lastSyncAt: patch.lastSyncAt } : {}),
+        ...(patch.driveFolderId !== undefined ? { driveFolderId: patch.driveFolderId } : {}),
+        ...(patch.graphsFolderId !== undefined ? { graphsFolderId: patch.graphsFolderId } : {}),
+        ...(patch.knownFileId !== undefined ? { knownFileId: patch.knownFileId } : {}),
+        ...(patch.knownRemoteModifiedTime !== undefined
+          ? { knownRemoteModifiedTime: patch.knownRemoteModifiedTime }
+          : {}),
+        ...(patch.graphFileMap !== undefined ? { graphFileMap: { ...patch.graphFileMap } } : {}),
+        ...(patch.remoteModifiedTimeMap !== undefined
+          ? { remoteModifiedTimeMap: { ...patch.remoteModifiedTimeMap } }
+          : {}),
+      }));
+    });
+
+    if (patch.lastSyncAt !== undefined) {
+      set({ lastSyncAt: updated.lastSyncAt });
+    }
+    return updated;
+  },
+
   setStatus(status: SyncStatus, errorMessage: string | null = null): void {
     set({ status, errorMessage });
   },
@@ -176,7 +232,7 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
   },
 
   async triggerSync(): Promise<void> {
-    // #13 実装前のモック動作：未サインイン時は disconnected を維持し、ローカル操作を妨げない
+    // 未サインイン時は disconnected を維持し、ローカル操作を妨げない
     if (!get().isSignedIn) {
       set({ status: "disconnected", errorMessage: null });
       return;
@@ -187,8 +243,25 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
     await registeredSyncHandler();
   },
 
+  async connectSync(): Promise<void> {
+    if (registeredAuthHandlers !== null) {
+      await registeredAuthHandlers.connect();
+      return;
+    }
+    await get().triggerSync();
+  },
+
+  async disconnectSync(): Promise<void> {
+    if (registeredAuthHandlers !== null) {
+      await registeredAuthHandlers.disconnect();
+      return;
+    }
+    get().setSignedIn(false);
+  },
+
   reset(): void {
     registeredSyncHandler = null;
+    registeredAuthHandlers = null;
     set(getInitialSyncSlice());
   },
 }));

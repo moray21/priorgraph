@@ -109,3 +109,27 @@ OpenAlex Work 応答から抄録復元・シード概念抽出・引用論文 DA
   - `sharedRefBonus = min(0.2, sharedReferenceCount * 0.04)`
   - 最終 `weight` は `base + citationBonus + sharedRefBonus` を `[0, 1]` にクリップする。
 - **DAG 正規化**: 自己引用・相互引用（閉路）・推移冗長エッジは `normalizeDag` で除去する。
+
+## 8. 論文識別子・日英テキスト・書籍目次抽出器（`src/domain/identifier.ts`, `textExtractor.ts`, `tocExtractor.ts`）
+
+PDF / テキスト / 目次 / Web URL から正規化シード概念リストおよび前提 DAG を構築する純粋ドメイン層モジュール群です（外部 I/O・UI 依存なし）。
+
+### 8.1 DOI / arXiv ID 抽出・正規化（`src/domain/identifier.ts`）
+
+- **PDF テキスト前処理（`normalizePdfTextForIdDetection`）**: `NFKC` 正規化、特殊空白・ダッシュ統一、ハイフン改行の結合、`10.xxxx / ...` や `arXiv :` の空白除去を行う。
+- **DOI 抽出（`extractDoiFromText`）**: `https://doi.org/` URL 形式を優先し、末尾句読点・括弧・日本語文字を除去した上で `normalizeDoi` で検証・小文字正規化する。
+- **arXiv ID 正規化（`normalizeArxivId` / `extractArxivIdFromText`）**:
+  - URL（`arxiv.org/(abs|pdf|html|e-print)/`）・arXiv DOI（`10.48550/arXiv.<id>`）・`arXiv:` プレフィックス・旧形式（`archive(.SUB)?/YYMMNNN`、既知アーカイブ名・月 `01`〜`12` 検証）・新形式（`YYMM.NNNN(N)`、バージョン `v\d+` 除去）に対応。
+  - 裸の新形式 ID は誤検知防止のため、入力単独または近傍に `arXiv` / `preprint` 文脈がある場合のみ採用する。
+
+### 8.2 日英テキスト語句抽出（`src/domain/textExtractor.ts`）
+
+- **形態素分割**: ブラウザ標準 `Intl.Segmenter("ja", { granularity: "word" })` の `isWordLike` セグメントを使用する（未対応環境のみ簡易正規表現へフォールバック）。
+- **複合語結合と Script 判定**: 隣接する漢字/カタカナ語（最大 24 文字）およびハイフン連結英単語を結合し、URL・数値/記号のみ・ひらがなのみ・1 文字語・日英ストップワード辞書を除外する。
+- **決定論的スコアリング**: `log1p(count) * 0.65 + earlyBonus * 0.25 + lengthBonus * 0.1`（最大値正規化、同点は出現数降順 → 初出位置昇順 → UTF-16 昇順）で上位 `TEXT_EXTRACTOR_DEFAULT_LIMIT`（16 件）を抽出し、`custom:` Canonical ID へ正規化する。
+- **前提 DAG 構築（`buildArticleSeedDag`）**: `refdConcepts` が提供された場合は `buildRefdEdges` を優先し、未提供時は目標ノードへ向かうフォールバック結線（`evidence: "toc_order"`）へ `normalizeDag` を適用する。
+
+### 8.3 書籍目次の章順序 Prior 付与と前提 DAG（`src/domain/tocExtractor.ts`）
+
+- **パース規則（`parseBookToc`）**: Markdown 見出し・インデント・ドット区切り番号（`1.2.3`）・`第N章` / `Chapter N`・末尾ページ番号を解析・除去し、非概念セクション（まえがき・索引・参考文献・あとがき等）を除外して階層レベル・出現順序（`order`）・親 ID を保持する。
+- **Prior 連携（`buildTocOrderIndex` / `buildTocPrerequisiteDag`）**: `src/domain/refd.ts` の `buildRefdEdges` が受理する `tocOrderIndex`（`Map<CanonicalId, number>`）を生成し、RefD 情報未提供の章・節間は同一階層の連続進行と親子階層で `evidence: "toc_order"` エッジを補完する。`bookTitle` / `targetId` 別指定時は出次数 0 の末尾ノードを目標ノードへ接続して孤立を防ぎ、`normalizeDag` で正規化する。

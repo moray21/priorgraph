@@ -41,20 +41,20 @@ PriorGraph で扱う前提知識グラフ・既知状態・ローカル永続化
 
 ### `PriorGraph`
 
-| フィールド      | 型                                            | 説明                                                                                                                                                                |
-| :-------------- | :-------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `schemaVersion` | `1`                                           | スキーマバージョン（固定値 `1`）                                                                                                                                    |
-| `id`            | `string`                                      | マップ ID（UUID）                                                                                                                                                   |
-| `title`         | `string`                                      | マップ表示名（1文字以上）                                                                                                                                           |
-| `mode`          | `"concept" \| "paper" \| "article" \| "book"` | 生成モード（4モード対応）                                                                                                                                           |
-| `sourceMeta`    | `SourceMeta`                                  | `inputType`（`keyword` / `doi` / `arxiv` / `url` / `pdf` / `text` / `toc`）、任意の `rawInput`, `url`（`http:` / `https:` 限定）, `doi`, `authors`, `publishedYear` |
-| `targetNodeId`  | `CanonicalId`                                 | 到達目標ノードの `canonicalId`                                                                                                                                      |
-| `nodes`         | `ConceptNode[]`                               | マップを構成する概念ノード配列                                                                                                                                      |
-| `edges`         | `PrerequisiteEdge[]`                          | 前提依存関係を表す有向エッジ配列                                                                                                                                    |
-| `pinned`        | `boolean`                                     | 履歴サイドバーでのピン留め状態                                                                                                                                      |
-| `createdAt`     | `string`                                      | 作成日時（ISO 8601 UTC）                                                                                                                                            |
-| `updatedAt`     | `string`                                      | 最終更新日時（ISO 8601 UTC、LWW 判定キー）                                                                                                                          |
-| `deletedAt`     | `string \| null \| undefined`                 | 論理削除タイムスタンプ                                                                                                                                              |
+| フィールド      | 型                                            | 説明                                                                                                                                                                           |
+| :-------------- | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schemaVersion` | `1`                                           | スキーマバージョン（固定値 `1`）                                                                                                                                               |
+| `id`            | `string`                                      | マップ ID（UUID）                                                                                                                                                              |
+| `title`         | `string`                                      | マップ表示名（1文字以上）                                                                                                                                                      |
+| `mode`          | `"concept" \| "paper" \| "article" \| "book"` | 生成モード（4モード対応）                                                                                                                                                      |
+| `sourceMeta`    | `SourceMeta`                                  | `inputType`（`keyword` / `doi` / `arxiv` / `url` / `pdf` / `text` / `toc`）、任意の `rawInput`, `url`（`http:` / `https:` 限定）, `doi`, `arxivId`, `authors`, `publishedYear` |
+| `targetNodeId`  | `CanonicalId`                                 | 到達目標ノードの `canonicalId`                                                                                                                                                 |
+| `nodes`         | `ConceptNode[]`                               | マップを構成する概念ノード配列                                                                                                                                                 |
+| `edges`         | `PrerequisiteEdge[]`                          | 前提依存関係を表す有向エッジ配列                                                                                                                                               |
+| `pinned`        | `boolean`                                     | 履歴サイドバーでのピン留め状態                                                                                                                                                 |
+| `createdAt`     | `string`                                      | 作成日時（ISO 8601 UTC）                                                                                                                                                       |
+| `updatedAt`     | `string`                                      | 最終更新日時（ISO 8601 UTC、LWW 判定キー）                                                                                                                                     |
+| `deletedAt`     | `string \| null \| undefined`                 | 論理削除タイムスタンプ                                                                                                                                                         |
 
 ### `ConceptNode`
 
@@ -110,7 +110,7 @@ PriorGraph で扱う前提知識グラフ・既知状態・ローカル永続化
 
 - IndexedDB は boolean 値をインデックスキーとして直接格納・検索できないため、`pinned` はインデックスに含めず `.filter()` で絞り込む。
 - **Wikipedia `apiCache` 規約（`src/infra/wikipediaClient.ts`）**: バッチ単位ではなくページ単位キー（`wikipedia:<lang>:meta:<normalizedTitle>` / `wikipedia:<lang>:links:<normalizedTitle>`）で保存する。容量肥大化を防ぐため生 wikitext は保存せず抽出済みの `leadLinks` / `bodyLinks` のみを保持し、`missing` / `disambiguation` もネガティブキャッシュする。
-- **OpenAlex `apiCache` 規約（`src/infra/openalexClient.ts`）**: `mailto`（旧 Polite Pool）は廃止済みのため送信せず、任意 API キー（`Authorization: Bearer` 優先）はキャッシュキー・ペイロードへ含めない。バッチ単位ではなく Work 単位キー（`openalex:work:W<digits>`）および DOI 解決キー（`openalex:doi:<normalizedDoi>`）で保存する。容量肥大化を防ぐため生 `abstract_inverted_index` は保存せず復元済み `abstract` と抽出メタのみ保持し、404 / 欠損 ID も `{ status: "missing", requestedId }` としてネガティブキャッシュする。
+- **OpenAlex `apiCache` 規約（`src/infra/openalexClient.ts`）**: `mailto`（旧 Polite Pool）は廃止済みのため送信せず、任意 API キー（`Authorization: Bearer` 優先）はキャッシュキー・ペイロードへ含めない。バッチ単位ではなく Work 単位キー（`openalex:work:W<digits>`）、DOI 解決キー（`openalex:doi:<normalizedDoi>`）、および arXiv ID 解決キー（`openalex:arxiv:<normalizedArxivId>`）で保存する。容量肥大化を防ぐため生 `abstract_inverted_index` は保存せず復元済み `abstract` と抽出メタのみ保持し、404 / 欠損 ID も `{ status: "missing", requestedId }` としてネガティブキャッシュする。
 
 ## 5. 不変条件・移行注記
 

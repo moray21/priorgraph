@@ -306,4 +306,50 @@ describe("createOpenAlexClient", () => {
       requestedId: "10.9999/does-not-exist",
     });
   });
+
+  it("fetchWorkByArxivId が /works/arxiv:<id> で解決・キャッシュし、404 をネガティブキャッシュする", async () => {
+    const requestedUrls: string[] = [];
+    const fetchFn = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      requestedUrls.push(url);
+      if (url.includes("missing")) {
+        return createJsonResponse({ error: "Not found" }, 404);
+      }
+      if (url.includes("hep-th")) {
+        return createJsonResponse({ error: "Not found" }, 404);
+      }
+      return createJsonResponse(workByDoiFixture, 200);
+    });
+
+    const client = createOpenAlexClient({
+      db: testDb,
+      fetchFn,
+    });
+
+    // 1回目: API 呼び出し（バージョン付き・URL 形式でも正規化してキャッシュ）
+    const first = await client.fetchWorkByArxivId("https://arxiv.org/abs/1706.03762v7");
+    expect(first?.workId).toBeTruthy();
+    expect(requestedUrls[0]).toContain("/works/arxiv%3A1706.03762");
+
+    // 2回目: キャッシュヒット
+    const second = await client.fetchWorkByArxivId("1706.03762");
+    expect(second?.workId).toBe(first?.workId);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+
+    // 旧形式 ID（hep-th/9901001）の 404 ネガティブキャッシュ
+    expect(await client.fetchWorkByArxivId("arXiv:hep-th/9901001v2")).toBeNull();
+    expect(await client.fetchWorkByArxivId("hep-th/9901001")).toBeNull();
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(requestedUrls[1]).toContain("/works/arxiv%3Ahep-th%2F9901001");
+
+    const missingEntry = await testDb.apiCache.get("openalex:arxiv:hep-th/9901001");
+    expect(missingEntry?.payload).toEqual({
+      status: "missing",
+      requestedId: "hep-th/9901001",
+    });
+
+    // 不正 ID はネットワーク送信せず null
+    expect(await client.fetchWorkByArxivId("invalid-id")).toBeNull();
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
 });

@@ -101,6 +101,16 @@ export default defineConfig({
         lang: "ja",
         scope: BASE_PATH,
         start_url: BASE_PATH,
+        // 静的ホスティング（GitHub Pages）のため v0.1 は GET 共有のみ対応（POST は v0.2 以降）
+        share_target: {
+          action: BASE_PATH,
+          method: "GET",
+          params: {
+            title: "title",
+            text: "text",
+            url: "url",
+          },
+        },
         icons: [
           {
             src: "pwa-192x192.png",

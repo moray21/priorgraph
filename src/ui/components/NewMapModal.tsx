@@ -11,6 +11,7 @@ import {
   Loader2,
   Trash2,
   Upload,
+  WifiOff,
   X,
 } from "lucide-react";
 import {
@@ -41,7 +42,7 @@ import {
   type WikipediaLang,
 } from "../../infra/pipeline";
 import { useGraphStore } from "../../store/graphStore";
-import { useUiStore } from "../../store/uiStore";
+import { useUiStore, type NewMapPrefill } from "../../store/uiStore";
 import { applyCanonicalPromotions, showPipelineToast } from "./pipelineActions";
 
 /** NewMapModal のプロパティ */
@@ -107,6 +108,8 @@ function formatUsd(value: number): string {
  */
 export function NewMapModal({ onAnnounce, pipelineDeps, openAlexStorage }: NewMapModalProps) {
   const isNewMapModalOpen = useUiStore((state) => state.isNewMapModalOpen);
+  const newMapPrefill = useUiStore((state) => state.newMapPrefill);
+  const clearNewMapPrefill = useUiStore((state) => state.clearNewMapPrefill);
   const closeNewMapModal = useUiStore((state) => state.closeNewMapModal);
   const createGraph = useGraphStore((state) => state.createGraph);
 
@@ -155,6 +158,54 @@ export function NewMapModal({ onAnnounce, pipelineDeps, openAlexStorage }: NewMa
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [recommendedFallback, setRecommendedFallback] = useState<"text" | "pdf" | null>(null);
   const [cancelNotice, setCancelNotice] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" && typeof navigator.onLine === "boolean"
+      ? !navigator.onLine
+      : false,
+  );
+
+  // ブラウザのオンライン/オフライン状態を監視してモーダル内案内バナーを更新する
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  const [appliedPrefill, setAppliedPrefill] = useState<NewMapPrefill | null>(null);
+
+  // Web Share Target 等の事前入力データを一度だけフォームへ反映する（render 中調整で多重描画を回避）
+  if (isNewMapModalOpen && newMapPrefill !== null && newMapPrefill !== appliedPrefill) {
+    setAppliedPrefill(newMapPrefill);
+    setErrorMessage(null);
+    setRecommendedFallback(null);
+    setCancelNotice(null);
+    if (newMapPrefill.mode === "paper") {
+      setActiveMode("paper");
+      setPaperIdentifier(newMapPrefill.paperIdentifier);
+      setPdfFile(null);
+    } else if (newMapPrefill.articleInputKind === "url") {
+      setActiveMode("article");
+      setArticleInputKind("url");
+      setArticleUrl(newMapPrefill.articleUrl);
+    } else {
+      setActiveMode("article");
+      setArticleInputKind("text");
+      setArticleTitle(newMapPrefill.articleTitle ?? "");
+      setArticleText(newMapPrefill.articleText);
+    }
+  }
+
+  // 適用済みの事前入力データを外部ストアから解放する
+  useEffect(() => {
+    if (isNewMapModalOpen && newMapPrefill !== null && newMapPrefill === appliedPrefill) {
+      clearNewMapPrefill();
+    }
+  }, [isNewMapModalOpen, newMapPrefill, appliedPrefill, clearNewMapPrefill]);
 
   // 開閉時にネイティブ dialog の top-layer 状態を同期する
   useEffect(() => {
@@ -571,6 +622,20 @@ export function NewMapModal({ onAnnounce, pipelineDeps, openAlexStorage }: NewMa
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {isOffline && (
+            <div
+              role="note"
+              className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950"
+            >
+              <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+              <p>
+                オフライン中です。保存済みマップの閲覧・既知切替・ローカル編集は利用できます。概念・論文・URL
+                からの新規生成はオンライン復帰後に実行してください（Wikipedia
+                照合オフの目次・貼り付けテキストはオフラインでも作成できます）。
+              </p>
+            </div>
+          )}
+
           <p className="text-xs leading-relaxed text-slate-600">
             {MODE_TAB_META[activeMode].description}
           </p>

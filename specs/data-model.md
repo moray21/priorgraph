@@ -109,6 +109,7 @@ PriorGraph で扱う前提知識グラフ・既知状態・ローカル永続化
 | `syncState`     | `&key`                            | 単一同期メタデータ（主キー `"singleton"`）。`lastSyncAt`, `driveFolderId`, `knownFileId`, `graphFileMap`, `remoteModifiedTimeMap`, `dirtyKnown`, `dirtyGraphIds` を保持。 |
 
 - IndexedDB は boolean 値をインデックスキーとして直接格納・検索できないため、`pinned` はインデックスに含めず `.filter()` で絞り込む。
+- **Wikipedia `apiCache` 規約（`src/infra/wikipediaClient.ts`）**: バッチ単位ではなくページ単位キー（`wikipedia:<lang>:meta:<normalizedTitle>` / `wikipedia:<lang>:links:<normalizedTitle>`）で保存する。容量肥大化を防ぐため生 wikitext は保存せず抽出済みの `leadLinks` / `bodyLinks` のみを保持し、`missing` / `disambiguation` もネガティブキャッシュする。
 
 ## 5. 不変条件・移行注記
 

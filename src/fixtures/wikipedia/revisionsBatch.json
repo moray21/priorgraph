@@ -1,0 +1,75 @@
+{
+  "batchcomplete": true,
+  "query": {
+    "redirects": [
+      {
+        "from": "PCA",
+        "to": "Principal component analysis"
+      }
+    ],
+    "pages": [
+      {
+        "pageid": 2001,
+        "ns": 0,
+        "title": "Principal component analysis",
+        "pageprops": {
+          "wikibase_item": "Q2873"
+        },
+        "revisions": [
+          {
+            "slots": {
+              "main": {
+                "contentmodel": "wikitext",
+                "contentformat": "text/x-wiki",
+                "content": "'''Principal component analysis''' (PCA) relies on [[Linear algebra|linear algebra]] and [[Matrix (mathematics)#Operations|matrices]].<!-- [[Hidden comment link]] -->\n<ref>See [[Citation noise]] for details.</ref>\n<nowiki>[[Nowiki link]]</nowiki>\n<math>[[Math noise]]</math>\n[[Self link|Principal component analysis]] [[Principal component analysis]]\n[[File:Pca.png|thumb|Diagram]] [[Category:Statistics]] [[:Category:Linear algebra]] [[ja:主成分分析]]\n== Method ==\nIt computes [[Eigenvalues and eigenvectors|eigenvectors]] of the [[Covariance matrix]].\n== 関連項目 ==\n* [[Ignored Japanese see also]]\n== See also ==\n* [[Ignored English see also]]"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "pageid": 2002,
+        "ns": 0,
+        "title": "Linear algebra",
+        "pageprops": {
+          "wikibase_item": "Q82571"
+        },
+        "revisions": [
+          {
+            "slots": {
+              "main": {
+                "contentmodel": "wikitext",
+                "contentformat": "text/x-wiki",
+                "content": "'''Linear algebra''' studies [[Vector space|vector spaces]] and [[Matrix (mathematics)|matrices]].\n== Applications ==\nUsed in [[Computer science]] and [[Physics]].\n== References ==\n* [[Ignored ref link]]"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "pageid": 2003,
+        "ns": 0,
+        "title": "Kernel",
+        "pageprops": {
+          "disambiguation": ""
+        },
+        "revisions": [
+          {
+            "slots": {
+              "main": {
+                "contentmodel": "wikitext",
+                "contentformat": "text/x-wiki",
+                "content": "'''Kernel''' may refer to:\n* [[Kernel (linear algebra)]]\n* [[Kernel (operating system)]]"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "ns": 0,
+        "title": "Missing links page",
+        "missing": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "batchcomplete": true,
+  "query": {
+    "normalized": [
+      {
+        "from": "linear algebra",
+        "to": "Linear algebra"
+      }
+    ],
+    "redirects": [
+      {
+        "from": "Matrix",
+        "to": "Matrix (mathematics)"
+      },
+      {
+        "from": "Matrix alias",
+        "to": "Matrix"
+      }
+    ],
+    "pages": [
+      {
+        "pageid": 1001,
+        "ns": 0,
+        "title": "Linear algebra",
+        "extract": "Linear algebra is the branch of mathematics concerning linear equations and linear maps.",
+        "pageprops": {
+          "wikibase_item": "Q82571"
+        }
+      },
+      {
+        "pageid": 1002,
+        "ns": 0,
+        "title": "Matrix (mathematics)",
+        "extract": "In mathematics, a matrix is a rectangular array of numbers arranged in rows and columns.",
+        "pageprops": {
+          "wikibase_item": "Q44337"
+        }
+      },
+      {
+        "pageid": 1003,
+        "ns": 0,
+        "title": "Local concept",
+        "extract": "A synthetic page without a Wikidata QID to test wiki fallback.",
+        "pageprops": {}
+      },
+      {
+        "pageid": 1004,
+        "ns": 0,
+        "title": "Kernel",
+        "extract": "Kernel may refer to several different topics.",
+        "pageprops": {
+          "disambiguation": "",
+          "wikibase_item": "Q228027"
+        }
+      },
+      {
+        "ns": 0,
+        "title": "Nonexistent article",
+        "missing": true
+      }
+    ]
+  }
+}

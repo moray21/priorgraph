@@ -81,3 +81,31 @@ Wikipedia 記事間の前提向き（`A -> B` =「`A` が `B` の前提」）を
   - 個別項を早期クリップせず、未クリップのまま `rawDirectionScore = leadDiff * leadLink + bodyDiff * bodyLink + asymmetricCoverage * asymmetricCoverageWeight + tocOrderHint * tocOrder` を合算する。
   - `gatePassed` と符号（`±WEIGHT_EPSILON` 超）から向きを確定した後で、最終的に `directionScore` を `[-1, 1]`、`weight` を `[0, 1]` へクリップする。
 - **根拠種別（`PrerequisiteEdge.evidence`）**: 直接リンクを含む場合は `"refd"`、目次順ヒントのみの場合は `"toc_order"` を付与する。
+
+## 7. OpenAlex 抄録復元・シード概念抽出・引用論文グラフ（`src/domain/openalex.ts`）
+
+OpenAlex Work 応答から抄録復元・シード概念抽出・引用論文 DAG を生成する純粋ドメイン層モジュールです（`./canonicalId`, `./dag`, `./schema` のみ参照）。非推奨の `concepts` および削除済みフィールドは使用しない。
+
+### 7.1 抄録復元（`reconstructAbstract`）
+
+- `abstract_inverted_index` の各 `(word, positions)` を `{ position, word }` ペアへ展開し、`position` 昇順 → `word` 昇順（UTF-16 コード単位）でソートして空白連結する。
+- 最大位置サイズの密配列確保を避けることで、異常な巨大位置によるメモリ膨張を防ぐ。
+- `null` / `undefined`・空文字・非整数/負数位置を安全に除外する。
+
+### 7.2 シード概念抽出（`extractSeedConcepts`）
+
+- **デフォルト定数**: `OPENALEX_DEFAULT_SEED_CONCEPT_LIMIT = 12`, `OPENALEX_DEFAULT_TOPIC_MIN_SCORE = 0.1`, `OPENALEX_DEFAULT_KEYWORD_MIN_SCORE = 0`
+- **ソート規約**: OpenAlex 公式仕様上、Work の `keywords` はスコア順で並んでいないため、必ず `score` 降順（許容幅 `1e-12`）→ 名前昇順（UTF-16 コード単位）で決定論的にソートする。
+- **マージ規約**: より粒度の細かい `keywords` を先に採用し、NFKC・小文字・連続空白正規化キーで重複排除した上で、`topics`（`primary_topic` 含む、`score >= topicMinScore`）を補完して `limit` 件まで返す。
+
+### 7.3 引用論文グラフ構築（`buildCitationGraph`）
+
+- **ID 正規化**: `normalizeOpenAlexWorkId` で `openalex:W<digits>` に正規化する。
+- **前提向き規約**: 論文 A が論文 B を引用（`A.referencedWorkIds` に B を含む）する場合、B が A の前提であるため **`source: B -> target: A`（`evidence: "citation"`）** のエッジを生成する。
+- **ノード選定・上限**: ルート論文（`isTarget: true`, `expanded: true`）を含め `OPENALEX_DEFAULT_MAX_CITATION_NODES = 20` 件を上限とし、候補論文（`expanded: false`）は「ルート直接引用 → `citedByCount` 降順 → ID 昇順（UTF-16）」で決定論的に選定する。
+- **決定論的重み（`computeCitationEdgeWeight`）**:
+  - `base = isDirectRootReference ? 0.55 : 0.35`
+  - `citationBonus = min(0.25, log10(citedByCount + 1) / 20)`
+  - `sharedRefBonus = min(0.2, sharedReferenceCount * 0.04)`
+  - 最終 `weight` は `base + citationBonus + sharedRefBonus` を `[0, 1]` にクリップする。
+- **DAG 正規化**: 自己引用・相互引用（閉路）・推移冗長エッジは `normalizeDag` で除去する。

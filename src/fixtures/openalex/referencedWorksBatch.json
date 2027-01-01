@@ -1,0 +1,91 @@
+{
+  "meta": {
+    "count": 2,
+    "page": 1,
+    "per_page": 100
+  },
+  "results": [
+    {
+      "id": "https://openalex.org/W2153579005",
+      "doi": "https://doi.org/10.48550/arXiv.1409.3215",
+      "ids": {
+        "openalex": "https://openalex.org/W2153579005",
+        "doi": "https://doi.org/10.48550/arXiv.1409.3215",
+        "arxiv": "https://arxiv.org/abs/1409.3215"
+      },
+      "display_name": "Sequence to Sequence Learning with Neural Networks",
+      "publication_year": 2014,
+      "type": "article",
+      "authorships": [
+        { "author": { "display_name": "Ilya Sutskever" } },
+        { "author": { "display_name": "Oriol Vinyals" } }
+      ],
+      "abstract_inverted_index": {
+        "Multilayered": [0],
+        "LSTM": [1],
+        "for": [2],
+        "sequence": [3],
+        "learning.": [4]
+      },
+      "primary_topic": {
+        "id": "https://openalex.org/T10028",
+        "display_name": "Natural Language Processing Techniques",
+        "score": 0.98
+      },
+      "topics": [],
+      "keywords": [
+        {
+          "id": "https://openalex.org/keywords/lstm",
+          "display_name": "LSTM",
+          "score": 0.9
+        }
+      ],
+      "cited_by_count": 35000,
+      "primary_location": {
+        "landing_page_url": "https://arxiv.org/abs/1409.3215"
+      },
+      "referenced_works": []
+    },
+    {
+      "id": "https://openalex.org/W2130942839",
+      "doi": "https://doi.org/10.48550/arXiv.1409.0473",
+      "ids": {
+        "openalex": "https://openalex.org/W2130942839",
+        "doi": "https://doi.org/10.48550/arXiv.1409.0473",
+        "arxiv": "https://arxiv.org/abs/1409.0473"
+      },
+      "display_name": "Neural Machine Translation by Jointly Learning to Align and Translate",
+      "publication_year": 2014,
+      "type": "article",
+      "authorships": [
+        { "author": { "display_name": "Dzmitry Bahdanau" } },
+        { "author": { "display_name": "Kyunghyun Cho" } },
+        { "author": { "display_name": "Yoshua Bengio" } }
+      ],
+      "abstract_inverted_index": {
+        "Soft": [0],
+        "alignment": [1],
+        "and": [2],
+        "translation.": [3]
+      },
+      "primary_topic": {
+        "id": "https://openalex.org/T10028",
+        "display_name": "Natural Language Processing Techniques",
+        "score": 0.99
+      },
+      "topics": [],
+      "keywords": [
+        {
+          "id": "https://openalex.org/keywords/neural-machine-translation",
+          "display_name": "Neural machine translation",
+          "score": 0.91
+        }
+      ],
+      "cited_by_count": 48000,
+      "primary_location": {
+        "landing_page_url": "https://arxiv.org/abs/1409.0473"
+      },
+      "referenced_works": ["https://openalex.org/W2153579005"]
+    }
+  ]
+}

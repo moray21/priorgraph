@@ -1,0 +1,85 @@
+{
+  "id": "https://openalex.org/W2626778328",
+  "doi": "https://doi.org/10.48550/arXiv.1706.03762",
+  "ids": {
+    "openalex": "https://openalex.org/W2626778328",
+    "doi": "https://doi.org/10.48550/arXiv.1706.03762",
+    "arxiv": "https://arxiv.org/abs/1706.03762"
+  },
+  "display_name": "Attention Is All You Need",
+  "publication_year": 2017,
+  "type": "article",
+  "authorships": [
+    { "author": { "display_name": "Ashish Vaswani" } },
+    { "author": { "display_name": "Noam Shazeer" } },
+    { "author": { "display_name": "Niki Parmar" } }
+  ],
+  "abstract_inverted_index": {
+    "We": [0],
+    "propose": [1],
+    "a": [2],
+    "new": [3],
+    "simple": [4],
+    "network": [5],
+    "architecture,": [6],
+    "the": [7],
+    "Transformer,": [8],
+    "based": [9],
+    "solely": [10],
+    "on": [11],
+    "attention": [12],
+    "mechanisms.": [13]
+  },
+  "primary_topic": {
+    "id": "https://openalex.org/T10028",
+    "display_name": "Natural Language Processing Techniques",
+    "score": 0.992,
+    "subfield": { "id": 1702, "display_name": "Artificial Intelligence" },
+    "field": { "id": 17, "display_name": "Computer Science" },
+    "domain": { "id": 3, "display_name": "Physical Sciences" }
+  },
+  "topics": [
+    {
+      "id": "https://openalex.org/T10028",
+      "display_name": "Natural Language Processing Techniques",
+      "score": 0.992,
+      "subfield": { "id": 1702, "display_name": "Artificial Intelligence" },
+      "field": { "id": 17, "display_name": "Computer Science" },
+      "domain": { "id": 3, "display_name": "Physical Sciences" }
+    },
+    {
+      "id": "https://openalex.org/T11307",
+      "display_name": "Domain Adaptation and Few-Shot Learning",
+      "score": 0.005,
+      "subfield": { "id": 1702, "display_name": "Artificial Intelligence" },
+      "field": { "id": 17, "display_name": "Computer Science" },
+      "domain": { "id": 3, "display_name": "Physical Sciences" }
+    }
+  ],
+  "keywords": [
+    {
+      "id": "https://openalex.org/keywords/attention-mechanism",
+      "display_name": "Attention mechanism",
+      "score": 0.72
+    },
+    {
+      "id": "https://openalex.org/keywords/transformer",
+      "display_name": "Transformer",
+      "score": 0.95
+    },
+    {
+      "id": "https://openalex.org/keywords/neural-machine-translation",
+      "display_name": "Neural machine translation",
+      "score": 0.88
+    }
+  ],
+  "cited_by_count": 120000,
+  "primary_location": {
+    "landing_page_url": "https://arxiv.org/abs/1706.03762"
+  },
+  "referenced_works": [
+    "https://openalex.org/W2130942839",
+    "https://openalex.org/W2153579005",
+    "https://openalex.org/W2999999999"
+  ]
+}

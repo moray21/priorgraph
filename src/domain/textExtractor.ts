@@ -787,12 +787,7 @@ export function buildArticleSeedDag(
     isTarget: true,
   });
 
-  const tocOrderIndex = new Map<CanonicalId, number>();
-  for (let i = 0; i < seedConcepts.length; i += 1) {
-    const concept = seedConcepts[i];
-    if (!tocOrderIndex.has(concept.canonicalId)) {
-      tocOrderIndex.set(concept.canonicalId, i);
-    }
+  for (const concept of seedConcepts) {
     if (!nodeMap.has(concept.canonicalId)) {
       nodeMap.set(concept.canonicalId, {
         id: concept.canonicalId,
@@ -820,7 +815,8 @@ export function buildArticleSeedDag(
         });
       }
     }
-    rawEdges = buildRefdEdges(options.refdConcepts, { tocOrderIndex });
+    // 記事テキストには書籍目次のような章順 Prior がないため、直接リンクベースの RefD のみ採用する
+    rawEdges = buildRefdEdges(options.refdConcepts);
   } else if (fallbackTopology === "star") {
     for (const concept of seedConcepts) {
       if (concept.canonicalId === targetNodeId) {

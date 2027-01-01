@@ -138,9 +138,14 @@ function throwIfAborted(signal?: AbortSignal): void {
   }
 }
 
-function classifyPdfLoadError(error: unknown): PdfExtractionError {
+function classifyPdfLoadError(error: unknown, signal?: AbortSignal): PdfExtractionError {
   if (error instanceof PdfExtractionError) {
     return error;
+  }
+  if (signal?.aborted) {
+    return new PdfExtractionError("aborted", "PDF の解析がキャンセルされました。", {
+      cause: signal.reason ?? error,
+    });
   }
   const name = error instanceof Error ? error.name : "";
   const message = error instanceof Error ? error.message : String(error);
@@ -328,7 +333,7 @@ export async function extractFromPdfBytes(
       signal: options.signal,
     });
   } catch (error) {
-    throw classifyPdfLoadError(error);
+    throw classifyPdfLoadError(error, options.signal);
   }
 
   try {
@@ -424,7 +429,7 @@ export async function extractFromPdfBytes(
       dag,
     };
   } catch (error) {
-    throw classifyPdfLoadError(error);
+    throw classifyPdfLoadError(error, options.signal);
   } finally {
     if (typeof doc.destroy === "function") {
       try {

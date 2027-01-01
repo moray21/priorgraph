@@ -94,4 +94,56 @@ describe("extractFromUrl", () => {
       expect(invalidResult.reason).toBe("invalid_url");
     }
   });
+
+  it("response.text() 読み取り中のタイムアウト・切断でも未処理例外にせず構造化結果を返す", async () => {
+    const streamTimeoutFetch = vi.fn<typeof fetch>(async (_input, init) => {
+      return {
+        ok: true,
+        status: 200,
+        type: "basic",
+        headers: new Headers({ "content-type": "text/html; charset=utf-8" }),
+        text: () =>
+          new Promise<string>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () => {
+                const err = new Error("Aborted");
+                err.name = "AbortError";
+                reject(err);
+              },
+              { once: true },
+            );
+          }),
+      } as unknown as Response;
+    });
+
+    const timeoutResult = await extractFromUrl("https://slow.example.com/article", {
+      fetchFn: streamTimeoutFetch,
+      timeoutMs: 20,
+    });
+    expect(timeoutResult.kind).toBe("fetch_error");
+    if (timeoutResult.kind === "fetch_error") {
+      expect(timeoutResult.reason).toBe("timeout");
+    }
+
+    const streamDisconnectFetch = vi.fn<typeof fetch>(async () => {
+      return {
+        ok: true,
+        status: 200,
+        type: "basic",
+        headers: new Headers({ "content-type": "text/html; charset=utf-8" }),
+        text: async () => {
+          throw new TypeError("network error");
+        },
+      } as unknown as Response;
+    });
+
+    const disconnectResult = await extractFromUrl("https://drop.example.com/article", {
+      fetchFn: streamDisconnectFetch,
+    });
+    expect(disconnectResult.kind).toBe("cors_fallback");
+    if (disconnectResult.kind === "cors_fallback") {
+      expect(disconnectResult.reason).toBe("cors");
+    }
+  });
 });

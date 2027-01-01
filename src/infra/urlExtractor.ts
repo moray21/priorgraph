@@ -231,6 +231,26 @@ export async function extractFromUrl(
     options.signal?.addEventListener("abort", onExternalAbort, { once: true });
   }
 
+  const buildTimeoutFallback = (): UrlFallbackResult => ({
+    kind: "fetch_error",
+    url: normalizedUrl,
+    reason: "timeout",
+    recommendedMode: isLikelyPdfUrl(normalizedUrl) ? "pdf" : "text",
+    message:
+      "ページの取得がタイムアウトしました。本文テキストをコピーして貼り付けるか、PDF を読み込んでください。",
+  });
+
+  const handleFetchIoError = (error: unknown): UrlFallbackResult => {
+    if (timedOut) {
+      return buildTimeoutFallback();
+    }
+    if (options.signal?.aborted) {
+      throw error;
+    }
+    // ブラウザ fetch の CORS 拒否・ネットワーク遮断は TypeError で送出される
+    return buildCorsFallback(normalizedUrl);
+  };
+
   let response: Response;
   try {
     response = await fetchImpl(normalizedUrl, {
@@ -240,22 +260,7 @@ export async function extractFromUrl(
   } catch (error) {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", onExternalAbort);
-
-    if (timedOut) {
-      return {
-        kind: "fetch_error",
-        url: normalizedUrl,
-        reason: "timeout",
-        recommendedMode: isLikelyPdfUrl(normalizedUrl) ? "pdf" : "text",
-        message:
-          "ページの取得がタイムアウトしました。本文テキストをコピーして貼り付けるか、PDF を読み込んでください。",
-      };
-    }
-    if (options.signal?.aborted) {
-      throw error;
-    }
-    // ブラウザ fetch の CORS 拒否・ネットワーク遮断は TypeError で送出される
-    return buildCorsFallback(normalizedUrl);
+    return handleFetchIoError(error);
   }
 
   try {
@@ -300,7 +305,12 @@ export async function extractFromUrl(
       }
     }
 
-    const rawBody = await response.text();
+    let rawBody: string;
+    try {
+      rawBody = await response.text();
+    } catch (error) {
+      return handleFetchIoError(error);
+    }
     if (rawBody.length > maxBytes) {
       return {
         kind: "fetch_error",

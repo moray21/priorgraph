@@ -128,5 +128,17 @@ describe("extractFromPdfBytes", () => {
         loadDocument: async () => createMockPdfDoc(["hello"]).doc,
       }),
     ).rejects.toBeInstanceOf(PdfExtractionError);
+
+    // ロード中に外部 signal が abort され、pdfjs 側が汎用 Error で reject した場合も aborted に分類される
+    const midLoadController = new AbortController();
+    await expect(
+      extractFromPdfBytes(new Uint8Array([1]), {
+        signal: midLoadController.signal,
+        loadDocument: async () => {
+          midLoadController.abort();
+          throw new Error("Worker was destroyed");
+        },
+      }),
+    ).rejects.toMatchObject({ code: "aborted" });
   });
 });

@@ -45,6 +45,11 @@ function pdfjsCmapsPlugin(): Plugin {
           res.end();
           return;
         }
+        if (decodedFile.includes("\0")) {
+          res.statusCode = 400;
+          res.end();
+          return;
+        }
         const filePath = resolve(PDFJS_CMAPS_SRC_DIR, decodedFile);
         if (!filePath.startsWith(`${PDFJS_CMAPS_SRC_DIR}${sep}`)) {
           res.statusCode = 403;

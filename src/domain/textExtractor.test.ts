@@ -76,6 +76,16 @@ describe("buildArticleSeedDag", () => {
       ],
     });
     expect(dag.edges.some((e) => e.evidence === "refd")).toBe(true);
+
+    // 直接リンクが無いペアにはスコア順位由来の toc_order エッジを生成しない
+    const noLinkDag = buildArticleSeedDag(concepts, {
+      targetTitle: "自己注意機構",
+      refdConcepts: [
+        { id: "wd:Q1", title: "行列積", leadLinks: [], bodyLinks: [] },
+        { id: "wd:Q2", title: "自己注意機構", leadLinks: [], bodyLinks: [] },
+      ],
+    });
+    expect(noLinkDag.edges).toEqual([]);
   });
 
   it("シード概念と目標タイトルの両方が空なら例外を送出する", () => {

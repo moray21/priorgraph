@@ -84,6 +84,13 @@ export default defineConfig({
     pdfjsCmapsPlugin(),
     VitePWA({
       registerType: "autoUpdate",
+      includeAssets: [
+        "favicon.svg",
+        "apple-touch-icon-180x180.png",
+        "pwa-192x192.png",
+        "pwa-512x512.png",
+        "pwa-maskable-512x512.png",
+      ],
       manifest: {
         name: "PriorGraph",
         short_name: "PriorGraph",
@@ -94,9 +101,98 @@ export default defineConfig({
         lang: "ja",
         scope: BASE_PATH,
         start_url: BASE_PATH,
+        icons: [
+          {
+            src: "pwa-192x192.png",
+            sizes: "192x192",
+            type: "image/png",
+            purpose: "any",
+          },
+          {
+            src: "pwa-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "any",
+          },
+          {
+            src: "pwa-maskable-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
+          },
+        ],
+      },
+      workbox: {
+        cleanupOutdatedCaches: true,
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        // モダンブラウザ向けの KaTeX woff2 のみ追加 precache し、大容量の woff/ttf は除外する
+        // （アイコン・manifest は includeAssets / VitePWA 既定登録と重複しないよう glob から外す）
+        globPatterns: ["**/*.{js,css,html,woff2}"],
+        // Worker 非対応環境向けフォールバックの重複 elkjs チャンクは初回 precache から除外する
+        globIgnores: ["**/layoutEngine-*.js"],
+        runtimeCaching: [
+          {
+            // Workbox が関数を文字列化して sw.js へ出力するため、外部変数クロージャを参照しない
+            urlPattern: ({ url, sameOrigin }) =>
+              sameOrigin &&
+              url.pathname.startsWith("/priorgraph/assets/") &&
+              url.pathname.includes("pdf.worker") &&
+              url.pathname.endsWith(".mjs"),
+            handler: "CacheFirst",
+            options: {
+              cacheName: "priorgraph-pdf-worker",
+              expiration: {
+                maxEntries: 4,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+          {
+            urlPattern: ({ url, sameOrigin }) =>
+              sameOrigin && url.pathname.startsWith("/priorgraph/pdfjs/cmaps/"),
+            handler: "CacheFirst",
+            options: {
+              cacheName: "priorgraph-pdf-cmaps",
+              expiration: {
+                maxEntries: 200,
+                maxAgeSeconds: 60 * 60 * 24 * 90,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+        ],
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) {
+            return undefined;
+          }
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
+            return "react-vendor";
+          }
+          if (/[\\/]node_modules[\\/](@xyflow|d3-)/.test(id)) {
+            return "xyflow-vendor";
+          }
+          if (/[\\/]node_modules[\\/]katex[\\/]/.test(id)) {
+            return "katex-vendor";
+          }
+          if (/[\\/]node_modules[\\/](dexie|zod|zustand|zundo)[\\/]/.test(id)) {
+            return "data-vendor";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": resolve(__dirname, "src"),

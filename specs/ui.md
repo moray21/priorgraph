@@ -80,6 +80,8 @@ PriorGraph の画面構成・インタラクション・アクセシビリティ
 - 初回上限は `PIPELINE_DEFAULT_MAX_NODES = 18`（論文モードは `OPENALEX_DEFAULT_MAX_CITATION_NODES = 20`）・`PIPELINE_DEFAULT_MAX_DEPTH = 2`（目標=0 の最大 3 層）・`PIPELINE_DEFAULT_LINKS_PER_NODE = 5`。
 - 論文モードは DOI / arXiv ID / 論文 URL および PDF ファイル選択（未検出時は記事モード自動切替）に対応し、折りたたみの詳細設定で任意 OpenAlex API キー（端末ローカル `localStorage` 限定・Drive 同期対象外・`apiCache` 非保存）とレート制限残量（`dailyRemainingUsd` / `dailyBudgetUsd` / `resetInSeconds`）を扱える。
 - モーダル表示中の進捗・`AbortController` キャンセル・CORS フォールバック（ワンクリックでテキスト貼付／PDF 選択へ切替）・PDF 解析エラー・OpenAlex 429/403 エラーはモーダル内インライン表示とし、生成完了および遅延展開の結果・部分失敗通知は `ToastViewport` へ表示する。
+- GET 限定 Web Share Target（`?title=&text=&url=`）からの起動時は、DOI / arXiv を論文モード、一般 URL（`text` 内 URL 含む）を記事 URL モード、テキスト/タイトルのみを記事テキスト貼付モードへ振り分けて事前入力し、`history.replaceState` で共有クエリを除去する（無効・非 HTTP URL のみの場合は無視する）。
+- `navigator.onLine` / `online` / `offline` イベントに連動したオフライン案内バナー（`role="note"`）を表示し、閲覧・既知切替・Wikipedia 照合オフの目次/貼付テキストはオフラインでも利用可能であることを明示する。
 - 遅延展開の `expanded` 更新方針は「完全失敗時は `expanded: false` を維持して再試行可能」「0 件ヒット時は `expanded: true` 化」「部分失敗時は取得分マージ＋警告トースト」とする。
 
 ## 3. UI・アクセシビリティ方針
@@ -88,4 +90,4 @@ PriorGraph の画面構成・インタラクション・アクセシビリティ
 - セマンティックランドマーク（`<header>`, `<main>`, `<aside>`, 通知用 `role="region"`）、ネイティブ `<dialog>` / `<button>`、明確な `:focus-visible` アウトライン、単一の `role="status"` ライブリージョン（トースト側へ二重に `role="status"` を重ねない）
 - `prefers-reduced-motion: reduce` 時はアニメーション時間 `0ms` に抑制
 - `document.title` をアクティブマップ名に連動更新
-- PWA としてオフラインでも基本閲覧・操作できる構成を志向
+- PWA（`scope` / `start_url`: `/priorgraph/`、アイコン一式・`autoUpdate`）としてオフライン起動・保存済みマップ閲覧・既知切替・KaTeX `.woff2` 表示に対応。重複 `layoutEngine-*.js` は precache から除外し、`pdf.worker.min-*.mjs` および `pdfjs/cmaps/` は `runtimeCaching`（`CacheFirst`）でキャッシュする。

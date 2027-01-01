@@ -1,0 +1,161 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "package.json"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "タグ・リリースを作成せず対象判定とチェックのみ実行する"
+        required: false
+        type: boolean
+        default: false
+      prerelease:
+        description: "プレリリースとして公開する"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Determine release target
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease || false }}
+        run: |
+          set -euo pipefail
+          VERSION="$(jq -r '.version' package.json)"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::package.json の version が SemVer 形式ではありません: ${VERSION}"
+            exit 1
+          fi
+
+          TAG="v${VERSION}"
+          IS_PRERELEASE="false"
+          if [[ "$VERSION" == *-* || "$INPUT_PRERELEASE" == "true" ]]; then
+            IS_PRERELEASE="true"
+          fi
+
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" > /dev/null 2>&1; then
+            TAG_EXISTS="true"
+          else
+            TAG_EXISTS="false"
+          fi
+
+          if gh release view "${TAG}" > /dev/null 2>&1; then
+            RELEASE_EXISTS="true"
+          else
+            RELEASE_EXISTS="false"
+          fi
+
+          SHOULD_CREATE_TAG="false"
+          SHOULD_CREATE_RELEASE="false"
+          SHOULD_RUN_CHECK="false"
+
+          if [[ "$TAG_EXISTS" == "false" ]]; then
+            SHOULD_CREATE_TAG="true"
+          fi
+          if [[ "$RELEASE_EXISTS" == "false" ]]; then
+            SHOULD_CREATE_RELEASE="true"
+          fi
+          if [[ "$SHOULD_CREATE_TAG" == "true" || "$SHOULD_CREATE_RELEASE" == "true" ]]; then
+            SHOULD_RUN_CHECK="true"
+          fi
+
+          {
+            echo "version=${VERSION}"
+            echo "tag=${TAG}"
+            echo "prerelease=${IS_PRERELEASE}"
+            echo "tag_exists=${TAG_EXISTS}"
+            echo "release_exists=${RELEASE_EXISTS}"
+            echo "should_create_tag=${SHOULD_CREATE_TAG}"
+            echo "should_create_release=${SHOULD_CREATE_RELEASE}"
+            echo "should_run_check=${SHOULD_RUN_CHECK}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        if: steps.meta.outputs.should_run_check == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: ".nvmrc"
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.meta.outputs.should_run_check == 'true'
+        run: npm ci
+
+      - name: Run full check
+        if: steps.meta.outputs.should_run_check == 'true'
+        run: npm run check
+
+      - name: Create and push annotated tag
+        if: steps.meta.outputs.should_create_tag == 'true' && inputs.dry_run != true
+        env:
+          TARGET_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TARGET_TAG" -m "Release $TARGET_TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/${TARGET_TAG}"
+
+      - name: Create GitHub Release
+        if: steps.meta.outputs.should_create_release == 'true' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_TAG: ${{ steps.meta.outputs.tag }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          ARGS=(release create "$TARGET_TAG" --verify-tag --title "$TARGET_TAG" --generate-notes)
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            ARGS+=(--prerelease)
+          fi
+          gh "${ARGS[@]}"
+
+      - name: Write job summary
+        env:
+          TARGET_TAG: ${{ steps.meta.outputs.tag }}
+          TARGET_VERSION: ${{ steps.meta.outputs.version }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          TAG_EXISTS: ${{ steps.meta.outputs.tag_exists }}
+          RELEASE_EXISTS: ${{ steps.meta.outputs.release_exists }}
+          SHOULD_CREATE_TAG: ${{ steps.meta.outputs.should_create_tag }}
+          SHOULD_CREATE_RELEASE: ${{ steps.meta.outputs.should_create_release }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          {
+            echo "## Release Summary"
+            echo ""
+            echo "| 項目 | 値 |"
+            echo "| :--- | :--- |"
+            echo "| version | \`${TARGET_VERSION}\` |"
+            echo "| tag | \`${TARGET_TAG}\` |"
+            echo "| prerelease | \`${IS_PRERELEASE}\` |"
+            echo "| dry_run | \`${DRY_RUN}\` |"
+            echo "| 既存タグ | \`${TAG_EXISTS}\` |"
+            echo "| 既存 Release | \`${RELEASE_EXISTS}\` |"
+            echo "| タグ作成対象 | \`${SHOULD_CREATE_TAG}\` |"
+            echo "| Release 作成対象 | \`${SHOULD_CREATE_RELEASE}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

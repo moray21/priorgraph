@@ -99,4 +99,30 @@ describe("useUiStore", () => {
     useUiStore.getState().dismissUndoToast();
     expect(useUiStore.getState().toast).toBeNull();
   });
+
+  it("openNewMapModal の事前入力が clearNewMapPrefill と閉鎖時にクリアされる", () => {
+    expect(useUiStore.getState().newMapPrefill).toBeNull();
+
+    useUiStore.getState().openNewMapModalWithPrefill({
+      mode: "paper",
+      paperIdentifier: "1706.03762",
+    });
+    expect(useUiStore.getState().isNewMapModalOpen).toBe(true);
+    expect(useUiStore.getState().newMapPrefill).toEqual({
+      mode: "paper",
+      paperIdentifier: "1706.03762",
+    });
+
+    useUiStore.getState().clearNewMapPrefill();
+    expect(useUiStore.getState().newMapPrefill).toBeNull();
+
+    useUiStore.getState().openNewMapModalWithPrefill({
+      mode: "article",
+      articleInputKind: "url",
+      articleUrl: "https://example.com/article",
+    });
+    useUiStore.getState().closeNewMapModal();
+    expect(useUiStore.getState().isNewMapModalOpen).toBe(false);
+    expect(useUiStore.getState().newMapPrefill).toBeNull();
+  });
 });

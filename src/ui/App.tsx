@@ -8,6 +8,7 @@ import { StudyListView } from "./components/StudyListView";
 import { SubToolbar } from "./components/SubToolbar";
 import { ToastViewport } from "./components/ToastViewport";
 import { TopHeader } from "./components/TopHeader";
+import { parseShareTargetSearch, stripShareTargetParamsFromUrl } from "./components/shareTarget";
 import { useGlobalShortcuts } from "./hooks/useGlobalShortcuts";
 import { MOBILE_MEDIA_QUERY, useMediaQuery } from "./hooks/useMediaQuery";
 
@@ -61,6 +62,25 @@ export function App() {
       disposeSync?.();
     };
   }, []);
+
+  // GET Web Share Target の共有クエリを起動時に読み取り、URL を掃除してモーダルへ事前入力する
+  useEffect(() => {
+    const prefill = parseShareTargetSearch(window.location.search);
+    if (prefill === null) {
+      return;
+    }
+    const cleanedUrl = stripShareTargetParamsFromUrl(window.location.href);
+    if (cleanedUrl !== null) {
+      window.history.replaceState(null, "", cleanedUrl);
+    }
+    useUiStore.getState().openNewMapModalWithPrefill(prefill);
+    const frameId = requestAnimationFrame(() => {
+      handleAnnounce("共有された内容を読み込みました");
+    });
+    return () => {
+      cancelAnimationFrame(frameId);
+    };
+  }, [handleAnnounce]);
 
   // アクティブマップ切替時のみ旧マップ向け Undo トーストを破棄する
   useEffect(() => {

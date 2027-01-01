@@ -389,4 +389,60 @@ describe("NewMapModal", () => {
     });
     expect(useGraphStore.getState().activeGraph?.title).toBe("再送概念");
   });
+
+  it("Web Share Target 等の事前入力を各モードのフォームへ一度だけ反映する", async () => {
+    useUiStore.getState().openNewMapModalWithPrefill({
+      mode: "paper",
+      paperIdentifier: "1706.03762",
+    });
+    render(<NewMapModal openAlexStorage={createMemoryStorage()} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "論文" }).getAttribute("aria-selected")).toBe("true");
+    });
+    expect((screen.getByLabelText("DOI / arXiv ID / 論文 URL") as HTMLInputElement).value).toBe(
+      "1706.03762",
+    );
+    expect(useUiStore.getState().newMapPrefill).toBeNull();
+
+    // 記事テキスト共有も反映される
+    act(() => {
+      useUiStore.getState().openNewMapModalWithPrefill({
+        mode: "article",
+        articleInputKind: "text",
+        articleTitle: "共有タイトル",
+        articleText: "共有本文テキスト",
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "記事" }).getAttribute("aria-selected")).toBe("true");
+    });
+    expect((screen.getByLabelText("タイトル（任意）") as HTMLInputElement).value).toBe(
+      "共有タイトル",
+    );
+    expect((screen.getByLabelText("本文テキスト") as HTMLTextAreaElement).value).toBe(
+      "共有本文テキスト",
+    );
+  });
+
+  it("オフライン状態と online/offline イベントに連動して案内バナーを表示する", () => {
+    const onLineSpy = vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(true);
+    useUiStore.getState().openNewMapModal();
+    render(<NewMapModal openAlexStorage={createMemoryStorage()} />);
+
+    expect(screen.queryByRole("note")).toBeNull();
+
+    act(() => {
+      onLineSpy.mockReturnValue(false);
+      window.dispatchEvent(new Event("offline"));
+    });
+    expect(screen.getByRole("note").textContent).toContain("オフライン中です");
+
+    act(() => {
+      onLineSpy.mockReturnValue(true);
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(screen.queryByRole("note")).toBeNull();
+  });
 });

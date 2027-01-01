@@ -24,6 +24,24 @@ export interface UiToast {
   undoRevision?: number;
 }
 
+/** Web Share Target 等から新規マップ作成モーダルへ渡す事前入力データ */
+export type NewMapPrefill =
+  | {
+      mode: "paper";
+      paperIdentifier: string;
+    }
+  | {
+      mode: "article";
+      articleInputKind: "url";
+      articleUrl: string;
+    }
+  | {
+      mode: "article";
+      articleInputKind: "text";
+      articleTitle?: string;
+      articleText: string;
+    };
+
 /** UI 状態管理ストアの型 */
 export interface UiStoreState {
   rightPanel: RightPanelMode;
@@ -33,6 +51,7 @@ export interface UiStoreState {
   historySearchQuery: string;
   knownSearchQuery: string;
   isNewMapModalOpen: boolean;
+  newMapPrefill: NewMapPrefill | null;
   toast: UiToast | null;
 
   openHistoryPanel: (tab?: HistoryPanelTab) => void;
@@ -44,6 +63,8 @@ export interface UiStoreState {
   setHistorySearchQuery: (query: string) => void;
   setKnownSearchQuery: (query: string) => void;
   openNewMapModal: () => void;
+  openNewMapModalWithPrefill: (prefill: NewMapPrefill) => void;
+  clearNewMapPrefill: () => void;
   closeNewMapModal: () => void;
   showToast: (toast: UiToast) => void;
   dismissToast: (id?: string) => void;
@@ -60,6 +81,7 @@ function getInitialUiSlice() {
     historySearchQuery: "",
     knownSearchQuery: "",
     isNewMapModalOpen: false,
+    newMapPrefill: null as NewMapPrefill | null,
     toast: null as UiToast | null,
   };
 }
@@ -126,11 +148,28 @@ export const useUiStore = create<UiStoreState>((set) => ({
   },
 
   openNewMapModal(): void {
-    set({ isNewMapModalOpen: true });
+    set({
+      isNewMapModalOpen: true,
+      newMapPrefill: null,
+    });
+  },
+
+  openNewMapModalWithPrefill(prefill: NewMapPrefill): void {
+    set({
+      isNewMapModalOpen: true,
+      newMapPrefill: prefill,
+    });
+  },
+
+  clearNewMapPrefill(): void {
+    set({ newMapPrefill: null });
   },
 
   closeNewMapModal(): void {
-    set({ isNewMapModalOpen: false });
+    set({
+      isNewMapModalOpen: false,
+      newMapPrefill: null,
+    });
   },
 
   showToast(toast: UiToast): void {

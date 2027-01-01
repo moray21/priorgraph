@@ -293,4 +293,178 @@ describe("createWikipediaClient", () => {
       client.fetchPageMetas(["Local concept"], { signal: controller.signal }),
     ).rejects.toThrow();
   });
+
+  it("HTTP 200 OK で返る MediaWiki error（ratelimited）をリトライし、非リトライエラーは例外送出してキャッシュしない", async () => {
+    let attempts = 0;
+    const retryMock = vi.fn<typeof fetch>(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return createJsonResponse({
+          error: { code: "ratelimited", info: "You've exceeded your rate limit." },
+        });
+      }
+      return createJsonResponse(metaBatchFixture);
+    });
+
+    const retryClient = createWikipediaClient({
+      lang: "en",
+      db: testDb,
+      fetchFn: retryMock,
+      retryBaseDelayMs: 0,
+    });
+
+    const metas = await retryClient.fetchPageMetas(["linear algebra"]);
+    expect(attempts).toBe(2);
+    expect(metas.get("linear algebra")?.canonicalId).toBe("wd:Q82571");
+
+    const errorDb = new PriorGraphDB(`priorgraph_wiki_err_${dbCounter}`);
+    try {
+      const nonRetryMock = vi.fn<typeof fetch>(async () =>
+        createJsonResponse({
+          error: { code: "badvalue", info: "Invalid parameter." },
+        }),
+      );
+      const errorClient = createWikipediaClient({
+        lang: "en",
+        db: errorDb,
+        fetchFn: nonRetryMock,
+        retryBaseDelayMs: 0,
+      });
+
+      await expect(errorClient.fetchPageMetas(["linear algebra"])).rejects.toThrow(
+        "Wikipedia MediaWiki API エラー (badvalue)",
+      );
+      expect(await errorDb.apiCache.count()).toBe(0);
+    } finally {
+      await errorDb.delete();
+    }
+  });
+
+  it("page.invalid === true を fetchPageMetas / fetchPageLinks 双方で missing 扱いする", async () => {
+    const invalidPayload = {
+      batchcomplete: true,
+      query: {
+        pages: [
+          {
+            ns: -1,
+            title: "Bad[Title]",
+            invalid: true,
+            invalidreason: "The requested page title contains invalid characters.",
+          },
+        ],
+      },
+    };
+    const fetchMock = vi.fn<typeof fetch>(async () => createJsonResponse(invalidPayload));
+    const client = createWikipediaClient({
+      lang: "en",
+      db: testDb,
+      fetchFn: fetchMock,
+    });
+
+    const metas = await client.fetchPageMetas(["Bad[Title]"]);
+    const meta = metas.get("Bad[Title]");
+    expect(meta?.status).toBe("missing");
+    expect(meta?.canonicalId).toBeUndefined();
+    expect(meta?.sourceUrl).toBeUndefined();
+
+    const links = await client.fetchPageLinks(["Bad[Title]"]);
+    const link = links.get("Bad[Title]");
+    expect(link?.status).toBe("missing");
+    expect(link?.leadLinks).toEqual([]);
+    expect(link?.bodyLinks).toEqual([]);
+  });
+
+  it("json.continue を追跡して分割された revisions をマージし、欠落したままのページは ok としてキャッシュしない", async () => {
+    const requests: URL[] = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+      if (!url.searchParams.has("rvcontinue")) {
+        return createJsonResponse({
+          continue: { rvcontinue: "20261231|999", continue: "||" },
+          query: {
+            pages: [
+              {
+                pageid: 1,
+                ns: 0,
+                title: "Page one",
+                revisions: [{ slots: { main: { content: "[[Linear algebra]]" } } }],
+              },
+              {
+                pageid: 2,
+                ns: 0,
+                title: "Page two",
+              },
+            ],
+          },
+        });
+      }
+      return createJsonResponse({
+        batchcomplete: true,
+        query: {
+          pages: [
+            {
+              pageid: 2,
+              ns: 0,
+              title: "Page two",
+              revisions: [{ slots: { main: { content: "[[Matrix (mathematics)]]" } } }],
+            },
+          ],
+        },
+      });
+    });
+
+    const client = createWikipediaClient({
+      lang: "en",
+      db: testDb,
+      fetchFn: fetchMock,
+    });
+
+    const result = await client.fetchPageLinks(["Page one", "Page two"]);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.searchParams.get("rvcontinue")).toBe("20261231|999");
+    expect(result.get("Page one")?.leadLinks).toEqual(["Linear_algebra"]);
+    expect(result.get("Page two")?.leadLinks).toEqual(["Matrix_(mathematics)"]);
+
+    // 同一 continue トークン等で revisions が欠落したままの場合、空リンクの ok としてキャッシュしない
+    const truncatedDb = new PriorGraphDB(`priorgraph_wiki_trunc_${dbCounter}`);
+    try {
+      const truncatedMock = vi.fn<typeof fetch>(async () =>
+        createJsonResponse({
+          continue: { rvcontinue: "stuck", continue: "||" },
+          query: {
+            pages: [
+              {
+                pageid: 10,
+                ns: 0,
+                title: "Complete page",
+                revisions: [{ slots: { main: { content: "[[Vector space]]" } } }],
+              },
+              {
+                pageid: 11,
+                ns: 0,
+                title: "Truncated page",
+              },
+            ],
+          },
+        }),
+      );
+      const truncatedClient = createWikipediaClient({
+        lang: "en",
+        db: truncatedDb,
+        fetchFn: truncatedMock,
+      });
+
+      const truncatedResult = await truncatedClient.fetchPageLinks([
+        "Complete page",
+        "Truncated page",
+      ]);
+      expect(truncatedResult.get("Complete page")?.status).toBe("ok");
+      expect(truncatedResult.get("Truncated page")).toBeUndefined();
+      expect(await truncatedDb.apiCache.get("wikipedia:en:links:Complete_page")).toBeDefined();
+      expect(await truncatedDb.apiCache.get("wikipedia:en:links:Truncated_page")).toBeUndefined();
+    } finally {
+      await truncatedDb.delete();
+    }
+  });
 });

@@ -25,6 +25,12 @@ export const WIKIPEDIA_DEFAULT_MAX_RETRIES = 2;
 /** リトライ指数バックオフのデフォルト基準遅延（ms） */
 export const WIKIPEDIA_DEFAULT_RETRY_BASE_DELAY_MS = 300;
 
+/** MediaWiki API continue トークン追跡の安全上限回数 */
+export const WIKIPEDIA_MAX_CONTINUATIONS = 5;
+
+// HTTP 200 OK の error.code で返り得る一時的な再試行可能エラー
+const RETRYABLE_MEDIAWIKI_ERROR_CODES = new Set(["ratelimited", "maxlag", "readonly"]);
+
 /** Wikipedia ページの解決ステータス */
 export type WikipediaPageStatus = "ok" | "missing" | "disambiguation";
 
@@ -108,21 +114,54 @@ interface MediaWikiRevision {
   };
 }
 
+interface MediaWikiApiError {
+  code?: string;
+  info?: string;
+}
+
 interface MediaWikiPage {
   pageid?: number;
   ns?: number;
   title?: string;
   missing?: boolean;
+  invalid?: boolean;
+  invalidreason?: string;
   extract?: string;
   pageprops?: Record<string, unknown>;
   revisions?: MediaWikiRevision[];
 }
 
 interface MediaWikiQueryResponse {
+  error?: MediaWikiApiError;
+  continue?: Record<string, string>;
   query?: {
     normalized?: MediaWikiMappingEntry[];
     redirects?: MediaWikiMappingEntry[];
     pages?: MediaWikiPage[];
+  };
+}
+
+function isUnavailablePage(page: MediaWikiPage): boolean {
+  return page.missing === true || page.invalid === true;
+}
+
+function mergeMediaWikiPage(
+  existing: MediaWikiPage | undefined,
+  incoming: MediaWikiPage,
+): MediaWikiPage {
+  if (!existing) {
+    return incoming;
+  }
+  const mergedPageprops =
+    existing.pageprops || incoming.pageprops
+      ? { ...existing.pageprops, ...incoming.pageprops }
+      : undefined;
+  return {
+    ...existing,
+    ...incoming,
+    pageprops: mergedPageprops,
+    extract: incoming.extract ?? existing.extract,
+    revisions: incoming.revisions ?? existing.revisions,
   };
 }
 
@@ -404,7 +443,25 @@ export function createWikipediaClient(options: WikipediaClientOptions = {}): Wik
       }
       const response = await fetchFn(url, { method: "GET", signal });
       if (response.ok) {
-        return (await response.json()) as MediaWikiQueryResponse;
+        const json = (await response.json()) as MediaWikiQueryResponse;
+        if (!json.error) {
+          return json;
+        }
+        const errorCode = typeof json.error.code === "string" ? json.error.code : "unknown";
+        const errorInfo = typeof json.error.info === "string" ? json.error.info : "";
+        const retryableApiError = RETRYABLE_MEDIAWIKI_ERROR_CODES.has(errorCode);
+        if (!retryableApiError || attempt >= maxRetries) {
+          const detail = errorInfo ? `: ${errorInfo}` : "";
+          throw new Error(`Wikipedia MediaWiki API エラー (${errorCode})${detail}`);
+        }
+        const retryAfterMs = parseRetryAfterMs(
+          response.headers.get("retry-after"),
+          nowFn().getTime(),
+        );
+        const delayMs = retryAfterMs ?? retryBaseDelayMs * 2 ** attempt;
+        attempt += 1;
+        await sleepWithAbort(delayMs, signal);
+        continue;
       }
 
       const retryable = response.status === 429 || response.status === 503;
@@ -420,6 +477,63 @@ export function createWikipediaClient(options: WikipediaClientOptions = {}): Wik
       attempt += 1;
       await sleepWithAbort(delayMs, signal);
     }
+  }
+
+  async function fetchQueryWithContinue(
+    baseUrl: string,
+    signal?: AbortSignal,
+  ): Promise<MediaWikiQueryResponse> {
+    const normalized: MediaWikiMappingEntry[] = [];
+    const redirects: MediaWikiMappingEntry[] = [];
+    const mergedPages = new Map<string, MediaWikiPage>();
+
+    let nextUrl = baseUrl;
+    let prevContinueKey: string | null = null;
+    let lastContinue: Record<string, string> | undefined;
+
+    for (let step = 0; step <= WIKIPEDIA_MAX_CONTINUATIONS; step += 1) {
+      const json = await fetchJsonWithRetry(nextUrl, signal);
+      if (json.query?.normalized) {
+        normalized.push(...json.query.normalized);
+      }
+      if (json.query?.redirects) {
+        redirects.push(...json.query.redirects);
+      }
+      for (const page of json.query?.pages ?? []) {
+        if (typeof page.title !== "string") {
+          continue;
+        }
+        const key = normalizeWikiTitle(page.title);
+        mergedPages.set(key, mergeMediaWikiPage(mergedPages.get(key), page));
+      }
+
+      lastContinue = json.continue;
+      if (!lastContinue || Object.keys(lastContinue).length === 0) {
+        break;
+      }
+      const continueKey = JSON.stringify(
+        Object.entries(lastContinue).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      );
+      if (continueKey === prevContinueKey || step === WIKIPEDIA_MAX_CONTINUATIONS) {
+        break;
+      }
+      prevContinueKey = continueKey;
+
+      const continuedUrl = new URL(baseUrl);
+      for (const [paramKey, paramValue] of Object.entries(lastContinue)) {
+        continuedUrl.searchParams.set(paramKey, paramValue);
+      }
+      nextUrl = continuedUrl.toString();
+    }
+
+    return {
+      continue: lastContinue,
+      query: {
+        normalized,
+        redirects,
+        pages: [...mergedPages.values()],
+      },
+    };
   }
 
   async function readCacheMap<T>(
@@ -485,7 +599,7 @@ export function createWikipediaClient(options: WikipediaClientOptions = {}): Wik
       const cacheEntriesToWrite: ApiCacheEntry[] = [];
 
       const batchResults = await runWithConcurrency(batches, concurrency, async (batch) => {
-        const json = await fetchJsonWithRetry(buildMetaUrl(batch), callOptions.signal);
+        const json = await fetchQueryWithContinue(buildMetaUrl(batch), callOptions.signal);
         return { batch, json };
       });
 
@@ -504,11 +618,11 @@ export function createWikipediaClient(options: WikipediaClientOptions = {}): Wik
           const page = pageByNormalizedTitle.get(finalTitle);
 
           let meta: WikipediaPageMeta;
-          if (!page || page.missing === true) {
+          if (!page || isUnavailablePage(page)) {
             meta = {
               status: "missing",
               requestedTitle,
-              title: finalTitle,
+              title: page?.title ?? finalTitle,
               lang,
               summary: "",
             };
@@ -614,7 +728,7 @@ export function createWikipediaClient(options: WikipediaClientOptions = {}): Wik
       const cacheEntriesToWrite: ApiCacheEntry[] = [];
 
       const batchResults = await runWithConcurrency(batches, concurrency, async (batch) => {
-        const json = await fetchJsonWithRetry(buildRevisionsUrl(batch), callOptions.signal);
+        const json = await fetchQueryWithContinue(buildRevisionsUrl(batch), callOptions.signal);
         return { batch, json };
       });
 
@@ -633,11 +747,11 @@ export function createWikipediaClient(options: WikipediaClientOptions = {}): Wik
           const page = pageByNormalizedTitle.get(finalTitle);
 
           let links: WikipediaPageLinks;
-          if (!page || page.missing === true) {
+          if (!page || isUnavailablePage(page)) {
             links = {
               status: "missing",
               requestedTitle,
-              title: finalTitle,
+              title: page?.title ?? finalTitle,
               lang,
               leadLinks: [],
               bodyLinks: [],
@@ -652,8 +766,12 @@ export function createWikipediaClient(options: WikipediaClientOptions = {}): Wik
               bodyLinks: [],
             };
           } else {
+            // continue 打ち切り等で revisions が欠落しているページを空リンクの ok としてキャッシュしない
+            if (!Array.isArray(page.revisions)) {
+              continue;
+            }
             const pageTitle = page.title ?? finalTitle;
-            const wikitext = page.revisions?.[0]?.slots?.main?.content ?? "";
+            const wikitext = page.revisions[0]?.slots?.main?.content ?? "";
             // 生 wikitext はキャッシュせず、抽出済みリード/本文リンクのみ保存する
             const extracted = extractWikiLinks(wikitext, {
               selfTitle: pageTitle,

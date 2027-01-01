@@ -1,10 +1,28 @@
-import { AlertCircle, ArrowLeft, ArrowRight, Check, Copy, ExternalLink, X } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Copy,
+  ExternalLink,
+  GitBranchPlus,
+  Loader2,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CanonicalId } from "../../domain/schema";
+import {
+  expandNodeOneHopPipeline,
+  PipelineError,
+  type ExpandNodeOptions,
+  type ExpandNodeResult,
+} from "../../infra/pipeline";
 import { useGraphStore } from "../../store/graphStore";
+import { useHistoryStore } from "../../store/historyStore";
 import { useUiStore } from "../../store/uiStore";
 import { FormulaBlock } from "./FormulaBlock";
 import { NODE_STATUS_META } from "./modeMeta";
+import { applyCanonicalPromotions, showPipelineToast } from "./pipelineActions";
 import {
   formatNodeAsMarkdown,
   getAdjacentNodes,
@@ -19,6 +37,12 @@ export interface NodeDetailPanelProps {
   onClose: () => void;
   /** 操作結果をライブリージョンへ通知するコールバック */
   onAnnounce?: (message: string) => void;
+  /** テスト・拡張用の 1 ホップ遅延展開実行関数 */
+  expandNode?: (
+    graph: NonNullable<ReturnType<typeof useGraphStore.getState>["activeGraph"]>,
+    nodeId: CanonicalId,
+    options?: ExpandNodeOptions,
+  ) => Promise<ExpandNodeResult>;
 }
 
 type CopyState = "idle" | "copied" | "failed";
@@ -121,12 +145,17 @@ function AdjacentNodeList({ items, direction, emptyMessage, onNavigate }: Adjace
  * 右側パネルに表示するノード詳細パネル。
  * 要約・なぜ必要か・KaTeX 数式・前提/依存クリック移動・Markdown コピーを提供する。
  */
-export function NodeDetailPanel({ onClose, onAnnounce }: NodeDetailPanelProps) {
+export function NodeDetailPanel({
+  onClose,
+  onAnnounce,
+  expandNode = expandNodeOneHopPipeline,
+}: NodeDetailPanelProps) {
   const selectedNodeId = useUiStore((state) => state.selectedNodeId);
   const selectNode = useUiStore((state) => state.selectNode);
 
   const activeGraph = useGraphStore((state) => state.activeGraph);
   const studyPlan = useGraphStore((state) => state.studyPlan);
+  const mergeExpandedSubgraph = useGraphStore((state) => state.mergeExpandedSubgraph);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const nodeHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -134,6 +163,11 @@ export function NodeDetailPanel({ onClose, onAnnounce }: NodeDetailPanelProps) {
   const isMountedRef = useRef(true);
   const copyRequestSeqRef = useRef(0);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const expandAbortRef = useRef<AbortController | null>(null);
+  const [expandingTarget, setExpandingTarget] = useState<{
+    graphId: string;
+    nodeId: CanonicalId;
+  } | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<{
     nodeId: CanonicalId | null;
     state: CopyState;
@@ -165,6 +199,8 @@ export function NodeDetailPanel({ onClose, onAnnounce }: NodeDetailPanelProps) {
       isMountedRef.current = false;
       copyRequestSeqRef.current += 1;
       clearCopyTimer();
+      expandAbortRef.current?.abort();
+      expandAbortRef.current = null;
     };
   }, []);
 
@@ -243,6 +279,122 @@ export function NodeDetailPanel({ onClose, onAnnounce }: NodeDetailPanelProps) {
     pendingFocusNodeIdRef.current = item.node.id;
     selectNode(item.node.id);
     onAnnounce?.(`${item.node.label}の詳細を表示しました`);
+  };
+
+  const isExpandingSelected =
+    selectedNode !== null &&
+    activeGraph !== null &&
+    expandingTarget?.graphId === activeGraph.id &&
+    expandingTarget.nodeId === selectedNode.id;
+
+  const handleExpandNode = () => {
+    if (selectedNode === null || activeGraph === null || selectedNode.expanded) {
+      return;
+    }
+    if (expandAbortRef.current !== null) {
+      return;
+    }
+
+    const targetGraph = activeGraph;
+    const targetGraphId = targetGraph.id;
+    const targetNodeId = selectedNode.id;
+    const targetNodeLabel = selectedNode.label;
+    const controller = new AbortController();
+    expandAbortRef.current = controller;
+    setExpandingTarget({ graphId: targetGraphId, nodeId: targetNodeId });
+    onAnnounce?.(`${targetNodeLabel}の前提知識を展開しています`);
+
+    void (async () => {
+      try {
+        const result = await expandNode(targetGraph, targetNodeId, {
+          signal: controller.signal,
+        });
+
+        // マップ切替やアンマウント後に古い結果を別マップへ誤マージしない
+        if (
+          controller.signal.aborted ||
+          !isMountedRef.current ||
+          useGraphStore.getState().activeGraphId !== targetGraphId
+        ) {
+          return;
+        }
+
+        await applyCanonicalPromotions(result.promotions);
+
+        if (
+          controller.signal.aborted ||
+          !isMountedRef.current ||
+          useGraphStore.getState().activeGraphId !== targetGraphId
+        ) {
+          return;
+        }
+
+        const beforeRevision = useHistoryStore.getState().revision;
+        const mergePromise = mergeExpandedSubgraph(targetNodeId, result.newNodes, result.newEdges);
+        const afterRevision = useHistoryStore.getState().revision;
+        await mergePromise;
+
+        const isLatestHistory = useHistoryStore.getState().revision === afterRevision;
+        const undoRevision =
+          afterRevision > beforeRevision && isLatestHistory ? afterRevision : undefined;
+
+        if (result.addedNodeCount === 0) {
+          showPipelineToast({
+            message:
+              result.warnings[0] ?? `${targetNodeLabel}の追加できる前提候補は見つかりませんでした`,
+            variant: "info",
+            undoRevision,
+            onAnnounce,
+          });
+          return;
+        }
+
+        if (result.partialFailure && result.warnings.length > 0) {
+          showPipelineToast({
+            message: `${targetNodeLabel}の前提を ${result.addedNodeCount} 件追加しました（${result.warnings[0]}）`,
+            variant: "warning",
+            undoRevision,
+            onAnnounce,
+          });
+          return;
+        }
+
+        showPipelineToast({
+          message: `${targetNodeLabel}の前提を ${result.addedNodeCount} 件追加しました`,
+          variant: "success",
+          undoRevision,
+          onAnnounce,
+        });
+      } catch (error) {
+        if (
+          controller.signal.aborted ||
+          (error instanceof DOMException && error.name === "AbortError") ||
+          (error instanceof Error && error.name === "AbortError")
+        ) {
+          return;
+        }
+        const message =
+          error instanceof PipelineError
+            ? error.message
+            : error instanceof Error && error.message.length > 0
+              ? error.message
+              : "前提知識の展開に失敗しました。通信状況を確認して再試行してください。";
+        showPipelineToast({
+          message,
+          variant: "error",
+          onAnnounce,
+        });
+      } finally {
+        if (expandAbortRef.current === controller) {
+          expandAbortRef.current = null;
+        }
+        if (isMountedRef.current) {
+          setExpandingTarget((current) =>
+            current?.graphId === targetGraphId && current.nodeId === targetNodeId ? null : current,
+          );
+        }
+      }
+    })();
   };
 
   const trimmedLatex = selectedNode?.formulaLatex?.trim() ?? "";
@@ -329,6 +481,22 @@ export function NodeDetailPanel({ onClose, onAnnounce }: NodeDetailPanelProps) {
                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
                   {isKnown ? "既知（未学習に戻す）" : "既知としてマーク"}
                 </button>
+
+                {!selectedNode.expanded && (
+                  <button
+                    type="button"
+                    disabled={expandingTarget !== null}
+                    onClick={handleExpandNode}
+                    className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-indigo-300 bg-indigo-50 px-2.5 text-xs font-medium text-indigo-900 transition-colors hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {isExpandingSelected ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <GitBranchPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>{isExpandingSelected ? "展開中..." : "さらに前提を展開"}</span>
+                  </button>
+                )}
 
                 <button
                   type="button"

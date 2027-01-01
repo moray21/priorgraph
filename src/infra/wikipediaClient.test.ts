@@ -467,4 +467,43 @@ describe("createWikipediaClient", () => {
       await truncatedDb.delete();
     }
   });
+
+  it("searchTitles が origin=* 付きでタイトルを検索・重複排除し 14 日キャッシュする", async () => {
+    const requests: URL[] = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+      return createJsonResponse({
+        query: {
+          search: [
+            { title: "注意機構" },
+            { title: "注意機構" },
+            { title: "Transformer (機械学習)" },
+            { title: "  " },
+          ],
+        },
+      });
+    });
+
+    const client = createWikipediaClient({
+      lang: "ja",
+      db: testDb,
+      fetchFn: fetchMock,
+    });
+
+    const first = await client.searchTitles?.("Transformer", { limit: 3 });
+    expect(first).toEqual(["注意機構", "Transformer (機械学習)"]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.searchParams.get("origin")).toBe("*");
+    expect(requests[0]?.searchParams.get("list")).toBe("search");
+    expect(requests[0]?.searchParams.get("srlimit")).toBe("3");
+
+    // 2 回目は apiCache ヒットで fetch が増えない
+    const second = await client.searchTitles?.("  transformer ", { limit: 3 });
+    expect(second).toEqual(["注意機構", "Transformer (機械学習)"]);
+    expect(requests).toHaveLength(1);
+
+    const cached = await testDb.apiCache.get("wikipedia:ja:search:transformer:3");
+    expect(cached?.provider).toBe("wikipedia");
+  });
 });

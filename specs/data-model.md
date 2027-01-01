@@ -109,8 +109,8 @@ PriorGraph で扱う前提知識グラフ・既知状態・ローカル永続化
 | `syncState`     | `&key`                            | 単一同期メタデータ（主キー `"singleton"`）。`lastSyncAt`, `driveFolderId`, `knownFileId`, `graphFileMap`, `remoteModifiedTimeMap`, `dirtyKnown`, `dirtyGraphIds` を保持。 |
 
 - IndexedDB は boolean 値をインデックスキーとして直接格納・検索できないため、`pinned` はインデックスに含めず `.filter()` で絞り込む。
-- **Wikipedia `apiCache` 規約（`src/infra/wikipediaClient.ts`）**: バッチ単位ではなくページ単位キー（`wikipedia:<lang>:meta:<normalizedTitle>` / `wikipedia:<lang>:links:<normalizedTitle>`）で保存する。容量肥大化を防ぐため生 wikitext は保存せず抽出済みの `leadLinks` / `bodyLinks` のみを保持し、`missing` / `disambiguation` もネガティブキャッシュする。
-- **OpenAlex `apiCache` 規約（`src/infra/openalexClient.ts`）**: `mailto`（旧 Polite Pool）は廃止済みのため送信せず、任意 API キー（`Authorization: Bearer` 優先）はキャッシュキー・ペイロードへ含めない。バッチ単位ではなく Work 単位キー（`openalex:work:W<digits>`）、DOI 解決キー（`openalex:doi:<normalizedDoi>`）、および arXiv ID 解決キー（`openalex:arxiv:<normalizedArxivId>`）で保存する。容量肥大化を防ぐため生 `abstract_inverted_index` は保存せず復元済み `abstract` と抽出メタのみ保持し、404 / 欠損 ID も `{ status: "missing", requestedId }` としてネガティブキャッシュする。
+- **Wikipedia `apiCache` 規約（`src/infra/wikipediaClient.ts`）**: バッチ単位ではなくページ単位キー（`wikipedia:<lang>:meta:<normalizedTitle>` / `wikipedia:<lang>:links:<normalizedTitle>`）およびタイトル検索キー（`wikipedia:<lang>:search:<normalizedQuery>:<limit>`）で保存する。容量肥大化を防ぐため生 wikitext は保存せず抽出済みの `leadLinks` / `bodyLinks` のみを保持し、`missing` / `disambiguation` もネガティブキャッシュする。
+- **OpenAlex `apiCache` 規約（`src/infra/openalexClient.ts`）**: `mailto`（旧 Polite Pool）は廃止済みのため送信せず、任意 API キー（`Authorization: Bearer` 優先、端末ローカル `localStorage` キー `priorgraph:openalex_api_key` に保存し Drive 同期対象外）はキャッシュキー・ペイロードへ含めない。バッチ単位ではなく Work 単位キー（`openalex:work:W<digits>`）、DOI 解決キー（`openalex:doi:<normalizedDoi>`）、および arXiv ID 解決キー（`openalex:arxiv:<normalizedArxivId>`）で保存する。容量肥大化を防ぐため生 `abstract_inverted_index` は保存せず復元済み `abstract` と抽出メタのみ保持し、404 / 欠損 ID も `{ status: "missing", requestedId }` としてネガティブキャッシュする。
 
 ## 5. 不変条件・移行注記
 

@@ -28,6 +28,9 @@ export const WIKIPEDIA_DEFAULT_RETRY_BASE_DELAY_MS = 300;
 /** MediaWiki API continue トークン追跡の安全上限回数 */
 export const WIKIPEDIA_MAX_CONTINUATIONS = 5;
 
+/** タイトル検索（list=search）のデフォルト件数上限 */
+export const WIKIPEDIA_DEFAULT_SEARCH_LIMIT = 5;
+
 // HTTP 200 OK の error.code で返り得る一時的な再試行可能エラー
 const RETRYABLE_MEDIAWIKI_ERROR_CODES = new Set(["ratelimited", "maxlag", "readonly"]);
 
@@ -82,6 +85,11 @@ export interface WikipediaCallOptions {
   signal?: AbortSignal;
 }
 
+/** タイトル検索呼び出しオプション */
+export interface WikipediaSearchOptions extends WikipediaCallOptions {
+  limit?: number;
+}
+
 /** Wikipedia クライアントの公開インターフェース */
 export interface WikipediaClient {
   fetchPageMetas: (
@@ -96,6 +104,7 @@ export interface WikipediaClient {
     titles: readonly string[],
     options?: WikipediaCallOptions,
   ) => Promise<Map<string, WikipediaPageData>>;
+  searchTitles?: (query: string, options?: WikipediaSearchOptions) => Promise<string[]>;
 }
 
 // MediaWiki API（formatversion=2）の最小レスポンス型
@@ -119,6 +128,10 @@ interface MediaWikiApiError {
   info?: string;
 }
 
+interface MediaWikiSearchItem {
+  title?: string;
+}
+
 interface MediaWikiPage {
   pageid?: number;
   ns?: number;
@@ -138,6 +151,7 @@ interface MediaWikiQueryResponse {
     normalized?: MediaWikiMappingEntry[];
     redirects?: MediaWikiMappingEntry[];
     pages?: MediaWikiPage[];
+    search?: MediaWikiSearchItem[];
   };
 }
 
@@ -171,6 +185,19 @@ function buildMetaCacheKey(lang: string, normalizedTitle: string): string {
 
 function buildLinksCacheKey(lang: string, normalizedTitle: string): string {
   return `wikipedia:${lang}:links:${normalizedTitle}`;
+}
+
+function normalizeSearchQuery(query: string): string {
+  return query.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function buildSearchCacheKey(lang: string, normalizedQuery: string, limit: number): string {
+  return `wikipedia:${lang}:search:${normalizedQuery}:${limit}`;
+}
+
+interface WikipediaSearchCachePayload {
+  query: string;
+  titles: string[];
 }
 
 function buildSourceUrl(lang: string, title: string): string {
@@ -289,6 +316,18 @@ function isValidCachedLinks(payload: unknown): payload is WikipediaPageLinks {
   );
 }
 
+function isValidCachedSearch(payload: unknown): payload is WikipediaSearchCachePayload {
+  if (typeof payload !== "object" || payload === null) {
+    return false;
+  }
+  const record = payload as Partial<WikipediaSearchCachePayload>;
+  return (
+    typeof record.query === "string" &&
+    Array.isArray(record.titles) &&
+    record.titles.every((item) => typeof item === "string")
+  );
+}
+
 function createAbortError(): Error {
   if (typeof DOMException === "function") {
     return new DOMException("The operation was aborted.", "AbortError");
@@ -366,7 +405,7 @@ function groupInputTitles(titles: readonly string[]): {
 
 function buildCacheEntry(
   key: string,
-  payload: WikipediaPageMeta | WikipediaPageLinks,
+  payload: WikipediaPageMeta | WikipediaPageLinks | WikipediaSearchCachePayload,
   nowDate: Date,
   ttlMs: number,
 ): ApiCacheEntry {
@@ -424,6 +463,20 @@ export function createWikipediaClient(options: WikipediaClientOptions = {}): Wik
       rvslots: "main",
       redirects: "1",
       titles: batch.join("|"),
+    });
+    return `${endpoint}?${params.toString()}`;
+  }
+
+  function buildSearchUrl(query: string, limit: number): string {
+    const params = new URLSearchParams({
+      action: "query",
+      format: "json",
+      formatversion: "2",
+      origin: "*",
+      list: "search",
+      srnamespace: "0",
+      srlimit: String(limit),
+      srsearch: query,
     });
     return `${endpoint}?${params.toString()}`;
   }
@@ -855,9 +908,50 @@ export function createWikipediaClient(options: WikipediaClientOptions = {}): Wik
     return merged;
   }
 
+  async function searchTitles(
+    query: string,
+    callOptions: WikipediaSearchOptions = {},
+  ): Promise<string[]> {
+    const trimmed = query.trim();
+    if (trimmed.length === 0) {
+      return [];
+    }
+    const rawLimit = callOptions.limit ?? WIKIPEDIA_DEFAULT_SEARCH_LIMIT;
+    const limit = Math.max(1, Math.min(20, Math.floor(rawLimit)));
+    const normalizedQuery = normalizeSearchQuery(trimmed);
+    const cacheKey = buildSearchCacheKey(lang, normalizedQuery, limit);
+    const nowDate = nowFn();
+    const cacheHits = await readCacheMap([cacheKey], isValidCachedSearch, nowDate.toISOString());
+    const hit = cacheHits.get(cacheKey);
+    if (hit) {
+      return [...hit.titles];
+    }
+
+    const json = await fetchJsonWithRetry(buildSearchUrl(trimmed, limit), callOptions.signal);
+    const titles: string[] = [];
+    const seen = new Set<string>();
+    for (const item of json.query?.search ?? []) {
+      if (typeof item.title !== "string") {
+        continue;
+      }
+      const candidate = item.title.trim();
+      const key = normalizeWikiTitle(candidate);
+      if (candidate.length === 0 || key.length === 0 || seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      titles.push(candidate);
+    }
+
+    const entry = buildCacheEntry(cacheKey, { query: normalizedQuery, titles }, nowFn(), ttlMs);
+    await targetDb.apiCache.put(entry);
+    return titles;
+  }
+
   return {
     fetchPageMetas,
     fetchPageLinks,
     fetchPages,
+    searchTitles,
   };
 }

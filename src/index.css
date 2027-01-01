@@ -102,3 +102,13 @@
 .priorgraph-formula .katex-display {
   margin: 0;
 }
+
+/* モーダル表示中の背面ページへのスクロール連鎖を防止する */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

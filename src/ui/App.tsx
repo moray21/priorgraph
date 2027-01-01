@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { startDefaultDriveSyncEngine } from "../infra/driveSyncEngine";
 import { hydrateStores, useGraphStore, useUiStore } from "../store";
 import { GraphCanvas } from "./components/GraphCanvas";
 import { NewMapModal } from "./components/NewMapModal";
@@ -45,9 +46,20 @@ export function App() {
     };
   }, []);
 
-  // 初回マウント時に永続ストアを読み込み、DB が空であればサンプルマップをシードする
+  // 初回マウント時に永続ストアを読み込み、完了後に Google Drive 同期エンジンを起動する
   useEffect(() => {
-    void hydrateStores(undefined, { seedSamplesIfEmpty: true });
+    let disposed = false;
+    let disposeSync: (() => void) | null = null;
+    void hydrateStores(undefined, { seedSamplesIfEmpty: true }).then(() => {
+      if (disposed) {
+        return;
+      }
+      disposeSync = startDefaultDriveSyncEngine();
+    });
+    return () => {
+      disposed = true;
+      disposeSync?.();
+    };
   }, []);
 
   // アクティブマップ切替時のみ旧マップ向け Undo トーストを破棄する

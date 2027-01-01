@@ -51,10 +51,12 @@ export function TopHeader({ showDevTools = import.meta.env.DEV, onAnnounce }: To
   const selectGraph = useGraphStore((state) => state.selectGraph);
 
   const syncStatus = useSyncStore((state) => state.status);
+  const isSignedIn = useSyncStore((state) => state.isSignedIn);
   const dirtyKnown = useSyncStore((state) => state.dirtyKnown);
   const dirtyGraphIds = useSyncStore((state) => state.dirtyGraphIds);
   const errorMessage = useSyncStore((state) => state.errorMessage);
   const triggerSync = useSyncStore((state) => state.triggerSync);
+  const connectSync = useSyncStore((state) => state.connectSync);
 
   const rightPanel = useUiStore((state) => state.rightPanel);
   const toggleHistoryPanel = useUiStore((state) => state.toggleHistoryPanel);
@@ -171,6 +173,10 @@ export function TopHeader({ showDevTools = import.meta.env.DEV, onAnnounce }: To
         <button
           type="button"
           onClick={() => {
+            if (syncStatus === "disconnected" || (isAuthRequired && !isSignedIn)) {
+              void connectSync();
+              return;
+            }
             void triggerSync();
           }}
           aria-label={`同期ステータス: ${syncView.label}（${syncView.detail}）`}

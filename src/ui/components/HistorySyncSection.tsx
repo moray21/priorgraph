@@ -1,4 +1,5 @@
 import { AlertTriangle, Cloud, CloudOff, RefreshCw, WifiOff } from "lucide-react";
+import { isGoogleAuthConfigured } from "../../infra/googleAuth";
 import { useSyncStore, type SyncStatus } from "../../store/syncStore";
 import { getSyncStatusView } from "./modeMeta";
 
@@ -35,7 +36,7 @@ function formatLastSyncAt(iso: string | null): string | null {
   });
 }
 
-function getActionLabel(status: SyncStatus): string {
+function getActionLabel(status: SyncStatus, isConfigured: boolean): string {
   switch (status) {
     case "auth_required":
       return "再認証する";
@@ -44,7 +45,7 @@ function getActionLabel(status: SyncStatus): string {
     case "syncing":
       return "同期中...";
     case "disconnected":
-      return "同期を確認";
+      return isConfigured ? "接続する" : "同期を確認";
     case "idle":
     case "synced":
     case "offline":
@@ -54,23 +55,34 @@ function getActionLabel(status: SyncStatus): string {
 
 /**
  * 履歴ドロワー下部に配置する Google Drive 同期・再認証エリア。
- * スマホ幅でも同期状態・未同期件数・401 再認証導線へ確実に到達できるようにする。
- * OAuth / Drive REST API v3 の実処理は #13 で `registerSyncHandler` 経由で接続する。
+ * スマホ幅でも同期状態・未同期件数・401 再認証導線・連携解除へ確実に到達できるようにする。
  */
 export function HistorySyncSection() {
   const status = useSyncStore((state) => state.status);
+  const isSignedIn = useSyncStore((state) => state.isSignedIn);
   const dirtyKnown = useSyncStore((state) => state.dirtyKnown);
   const dirtyGraphIds = useSyncStore((state) => state.dirtyGraphIds);
   const lastSyncAt = useSyncStore((state) => state.lastSyncAt);
   const errorMessage = useSyncStore((state) => state.errorMessage);
   const triggerSync = useSyncStore((state) => state.triggerSync);
+  const connectSync = useSyncStore((state) => state.connectSync);
+  const disconnectSync = useSyncStore((state) => state.disconnectSync);
 
+  const isConfigured = isGoogleAuthConfigured();
   const dirtyCount = (dirtyKnown ? 1 : 0) + dirtyGraphIds.length;
   const syncView = getSyncStatusView(status, dirtyCount, errorMessage);
   const formattedLastSync = formatLastSyncAt(lastSyncAt);
   const isAuthRequired = status === "auth_required";
   const isError = status === "error";
   const isSyncing = status === "syncing";
+
+  const handlePrimaryAction = () => {
+    if (status === "disconnected" || (isAuthRequired && !isSignedIn)) {
+      void connectSync();
+      return;
+    }
+    void triggerSync();
+  };
 
   return (
     <section
@@ -92,29 +104,47 @@ export function HistorySyncSection() {
             <span className="truncate">{syncView.label}</span>
           </p>
           <p className="text-[11px] leading-snug text-slate-600">{syncView.detail}</p>
+          {status === "disconnected" && !isConfigured && (
+            <p className="text-[10px] leading-snug text-slate-500">
+              Google Client ID 未設定のためローカル保存のみで動作します。
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-slate-500 tabular-nums">
             {formattedLastSync !== null && <span>最終同期: {formattedLastSync}</span>}
             {dirtyCount > 0 && <span>未同期: {dirtyCount} 件</span>}
           </div>
         </div>
 
-        <button
-          type="button"
-          disabled={isSyncing}
-          aria-label={isAuthRequired ? "Google Drive を再認証する" : "Google Drive と同期する"}
-          onClick={() => {
-            void triggerSync();
-          }}
-          className={`inline-flex min-h-9 shrink-0 items-center justify-center rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 ${
-            isAuthRequired
-              ? "border-rose-600 bg-rose-600 text-white hover:bg-rose-700 focus-visible:outline-rose-600"
-              : isError
-                ? "border-rose-300 bg-white text-rose-800 hover:bg-rose-50 focus-visible:outline-rose-600"
-                : "border-slate-300 bg-white text-slate-800 hover:bg-slate-100 focus-visible:outline-indigo-600"
-          }`}
-        >
-          {getActionLabel(status)}
-        </button>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <button
+            type="button"
+            disabled={isSyncing}
+            aria-label={isAuthRequired ? "Google Drive を再認証する" : "Google Drive と同期する"}
+            onClick={handlePrimaryAction}
+            className={`inline-flex min-h-9 shrink-0 items-center justify-center rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 ${
+              isAuthRequired
+                ? "border-rose-600 bg-rose-600 text-white hover:bg-rose-700 focus-visible:outline-rose-600"
+                : isError
+                  ? "border-rose-300 bg-white text-rose-800 hover:bg-rose-50 focus-visible:outline-rose-600"
+                  : "border-slate-300 bg-white text-slate-800 hover:bg-slate-100 focus-visible:outline-indigo-600"
+            }`}
+          >
+            {getActionLabel(status, isConfigured)}
+          </button>
+
+          {isSignedIn && !isSyncing && (
+            <button
+              type="button"
+              onClick={() => {
+                void disconnectSync();
+              }}
+              aria-label="Google Drive 連携を解除する"
+              className="rounded px-1.5 py-0.5 text-[10px] text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+            >
+              連携解除
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );

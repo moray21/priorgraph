@@ -91,6 +91,10 @@ export interface GraphStoreState {
     direction: "undo" | "redo",
     targetDb?: PriorGraphDB,
   ) => Promise<PriorGraph | null>;
+  applyRemoteGraphChanges: (changes: {
+    upserted: PriorGraph[];
+    deletedIds: string[];
+  }) => Promise<void>;
   recomputeStudyPlanAndLayout: (
     knownIds?: ReadonlySet<CanonicalId>,
   ) => Promise<LayoutResult | null>;
@@ -694,6 +698,82 @@ export const useGraphStore = create<GraphStoreState>()(
         void get().recomputeStudyPlanAndLayout();
         await persistGraphAndMarkDirty(stamped, targetDb);
         return stamped;
+      },
+
+      async applyRemoteGraphChanges(changes: {
+        upserted: PriorGraph[];
+        deletedIds: string[];
+      }): Promise<void> {
+        if (changes.upserted.length === 0 && changes.deletedIds.length === 0) {
+          return;
+        }
+
+        const state = get();
+        const graphMap = new Map<string, PriorGraph>();
+        for (const graph of state.graphs) {
+          graphMap.set(graph.id, graph);
+        }
+
+        const removedIds = new Set<string>(changes.deletedIds);
+        for (const id of removedIds) {
+          graphMap.delete(id);
+        }
+
+        let activeGraphUpdated = false;
+        let activeGraphDeleted =
+          state.activeGraphId !== null && removedIds.has(state.activeGraphId);
+
+        for (const remoteGraph of changes.upserted) {
+          if (remoteGraph.deletedAt != null) {
+            graphMap.delete(remoteGraph.id);
+            removedIds.add(remoteGraph.id);
+            if (remoteGraph.id === state.activeGraphId) {
+              activeGraphDeleted = true;
+            }
+          } else {
+            graphMap.set(remoteGraph.id, remoteGraph);
+            if (remoteGraph.id === state.activeGraphId) {
+              activeGraphUpdated = true;
+            }
+          }
+        }
+
+        const nextGraphs = sortGraphsByUpdatedAtDesc(Array.from(graphMap.values()));
+
+        // 閲覧中マップが無影響の場合は activeGraph と Undo 履歴を一切変更しない
+        if (!activeGraphDeleted && !activeGraphUpdated) {
+          runWithoutTracking(() => {
+            set({ graphs: nextGraphs });
+          });
+          return;
+        }
+
+        if (activeGraphDeleted) {
+          const nextActive = nextGraphs[0] ?? null;
+          runWithoutTracking(() => {
+            set({
+              graphs: nextGraphs,
+              activeGraphId: nextActive?.id ?? null,
+              activeGraph: nextActive,
+              layout: null,
+            });
+          });
+          useGraphStore.temporal.getState().clear();
+          useHistoryStore.getState().clearGraphEntries();
+          await get().recomputeStudyPlanAndLayout();
+          return;
+        }
+
+        const nextActiveGraph =
+          state.activeGraphId !== null ? (graphMap.get(state.activeGraphId) ?? null) : null;
+        runWithoutTracking(() => {
+          set({
+            graphs: nextGraphs,
+            activeGraph: nextActiveGraph,
+            layout: null,
+          });
+        });
+        await get().recomputeStudyPlanAndLayout();
       },
 
       async recomputeStudyPlanAndLayout(

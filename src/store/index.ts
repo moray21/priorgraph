@@ -16,8 +16,14 @@ export { MAX_GRAPH_HISTORY_LIMIT, useHistoryStore } from "./historyStore";
 export type { HistoryEntry, HistoryStoreState, KnownHistoryEntryInput } from "./historyStore";
 export { useKnownStore } from "./knownStore";
 export type { KnownMutationOptions, KnownStoreState, MarkKnownInput } from "./knownStore";
-export { registerSyncHandler, useSyncStore } from "./syncStore";
-export type { ClearDirtyFlagsOptions, SyncStatus, SyncStoreState } from "./syncStore";
+export { registerSyncAuthHandlers, registerSyncHandler, useSyncStore } from "./syncStore";
+export type {
+  ClearDirtyFlagsOptions,
+  SyncAuthHandlers,
+  SyncMetadataPatch,
+  SyncStatus,
+  SyncStoreState,
+} from "./syncStore";
 export { useUiStore } from "./uiStore";
 export type {
   HistoryPanelTab,

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerSyncHandler, useSyncStore } from "../../store/syncStore";
+import { registerSyncAuthHandlers, registerSyncHandler, useSyncStore } from "../../store/syncStore";
 import { HistorySyncSection } from "./HistorySyncSection";
 
 describe("HistorySyncSection", () => {
@@ -53,5 +53,29 @@ describe("HistorySyncSection", () => {
     }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(button.textContent).toBe("同期中...");
+  });
+
+  it("連携済み時は連携解除ボタンを表示して disconnectSync を呼び、Client ID 未設定時は案内を表示する", () => {
+    const { rerender } = render(<HistorySyncSection />);
+    expect(screen.getByText(/Google Client ID 未設定/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Google Drive 連携を解除する" })).toBeNull();
+
+    const disconnectSpy = vi.fn(async () => {
+      useSyncStore.getState().setSignedIn(false);
+    });
+    registerSyncAuthHandlers({
+      connect: vi.fn(async () => {}),
+      disconnect: disconnectSpy,
+    });
+    act(() => {
+      useSyncStore.setState({
+        isSignedIn: true,
+        status: "synced",
+      });
+    });
+    rerender(<HistorySyncSection />);
+    const disconnectBtn = screen.getByRole("button", { name: "Google Drive 連携を解除する" });
+    fireEvent.click(disconnectBtn);
+    expect(disconnectSpy).toHaveBeenCalledTimes(1);
   });
 });

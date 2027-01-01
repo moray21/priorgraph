@@ -45,7 +45,7 @@ PriorGraph の画面構成・インタラクション・アクセシビリティ
 - **過去履歴・既知辞書サイドバー**（`role="tablist"` / `role="tab"` / `role="tabpanel"`・roving `tabIndex`・`ArrowLeft` / `ArrowRight` / `Home` / `End` キー切替対応）:
   - **保存済みマップタブ**: タイトル・モード・DOI・ノード名による NFKC 正規化検索、ピン留めセクション分離・切替（`updatedAt` 更新＆`dirtyGraphIds` 登録）、逆方向 BFS 枝刈りに連動するリアルタイム進捗バー・残りステップ数表示。閲覧切替（`selectGraph`）のみでは `updatedAt` を更新しない。
   - **既知辞書タブ**: ラベル・Canonical ID・別名検索、既存マップノード候補（`<datalist>`）付きの既知概念追加、マップ使用件数表示（`aliases` 旧 Canonical ID 含む）、アクティブマップ内ノードへの詳細ジャンプ、および未学習戻し。変更はアクティブマップ・全マップ進捗バーへ即時反映される。
-  - **Google Drive 同期・再認証エリア**（`HistorySyncSection.tsx`）: ドロワー下部に常設し、`useSyncStore` の状態・`dirtyCount`・`lastSyncAt`・`errorMessage` と同期/再認証アクションボタン（`auth_required` 時は「再認証する」強調表示）を配置。OAuth / Drive API 実処理は `#13` で接続予定。
+  - **Google Drive 同期・再認証エリア**（`HistorySyncSection.tsx`）: ドロワー下部に常設し、`useSyncStore` の状態・`dirtyCount`・`lastSyncAt`・`errorMessage` と同期/接続/再認証アクションボタン（`auth_required` 時は「再認証する」強調表示）、連携中の「連携解除」ボタン、および `VITE_GOOGLE_CLIENT_ID` 未設定時のローカル保存案内を配置。GIS OAuth（`drive.file`）および Drive REST API v3 の双方向 LWW 差分同期エンジン（`src/infra/driveSyncEngine.ts`）に接続済み。
 - **ノード詳細パネル**:
   - ステータスバッジ・学習ステップ・深さ・Canonical ID・安全な外部参照リンク（`http:` / `https:` のみ）・既知トグルボタン（Undo トースト連携）を表示。
   - 要約・なぜ必要か・KaTeX ブロック数式（`FormulaBlock.tsx`、`trust: false` かつパース失敗時は生 TeX フォールバック表示・`overflow-x-auto`）・前提知識/依存先ノード一覧（クリックで排他パネル内のまま対象ノード詳細へ移動）。

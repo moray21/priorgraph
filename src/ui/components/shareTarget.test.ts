@@ -80,6 +80,8 @@ describe("shareTarget", () => {
       articleTitle: undefined,
       articleText: "メモ本文",
     });
+    expect(parseShareTargetSearch("?url=javascript%3Aalert(1)")).toBeNull();
+    expect(parseShareTargetSearch("?url=not-a-valid-url")).toBeNull();
   });
 
   it("テキストのみに DOI が含まれる場合は論文モードへ振り分ける", () => {

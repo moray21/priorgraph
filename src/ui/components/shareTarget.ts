@@ -96,6 +96,9 @@ export function parseShareTargetSearch(search: string): NewMapPrefill | null {
   }
 
   const textBody = rawText.length > 0 ? rawText : rawTitle;
+  if (textBody.length === 0) {
+    return null;
+  }
   const articleTitle = rawTitle.length > 0 && rawText.length > 0 ? rawTitle : undefined;
   return {
     mode: "article",

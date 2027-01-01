@@ -280,19 +280,16 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions = {}) {
     );
 
     // 2. known_concepts.json の双方向 LWW マージ + 90日 tombstone GC
-    const localKnownRows = await targetDb.knownConcepts.toArray();
-    const localKnownMap = toKnownRecord(localKnownRows);
-    const knownFingerprint = buildKnownFingerprint(localKnownMap);
-
     const remoteKnownMeta = await driveClient.findKnownConceptsFile(rootFolder.id, nextKnownFileId);
     const remoteKnownChanged =
       remoteKnownMeta !== null &&
       hasRemoteModifiedTimeChanged(nextKnownRemoteModifiedTime, remoteKnownMeta.modifiedTime);
 
-    let mergedKnownMap = localKnownMap;
+    let knownKeptMap: Record<CanonicalId, KnownConcept> = {};
+    let knownFingerprint = new Map<string, string>();
     let knownNeedsUpload = remoteKnownMeta === null;
     let knownChangedLocally = false;
-    let knownRemoteFileId = remoteKnownMeta?.id ?? null;
+    const knownRemoteFileId = remoteKnownMeta?.id ?? null;
 
     const shouldDownloadKnown =
       remoteKnownMeta !== null &&
@@ -309,29 +306,51 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions = {}) {
         );
       }
 
-      const mergeResult = mergeKnownConcepts(localKnownMap, parsedRemote.data.items);
-      mergedKnownMap = mergeResult.merged;
+      // 通信中のローカル編集を上書きしないよう、download 完了後にトランザクション内で再取得・マージする
+      await targetDb.transaction("rw", targetDb.knownConcepts, async () => {
+        const latestLocalMap = toKnownRecord(await targetDb.knownConcepts.toArray());
+        const mergeResult = mergeKnownConcepts(latestLocalMap, parsedRemote.data.items);
+        const pruned = pruneExpiredKnownTombstones(mergeResult.merged, nowMs);
+        const prunedIdSet = new Set(pruned.prunedIds);
+        const toPut = mergeResult.upsertedLocal.filter(
+          (item) => !prunedIdSet.has(item.canonicalId),
+        );
 
-      if (mergeResult.upsertedLocal.length > 0) {
-        await targetDb.knownConcepts.bulkPut(mergeResult.upsertedLocal);
-        knownChangedLocally = true;
-      }
-      if (mergeResult.changedFromRemote || dirtyKnownSnapshot) {
-        knownNeedsUpload = true;
-      }
-    } else if (dirtyKnownSnapshot) {
-      knownNeedsUpload = true;
-    }
+        if (toPut.length > 0) {
+          await targetDb.knownConcepts.bulkPut(toPut);
+          knownChangedLocally = true;
+        }
+        if (pruned.prunedIds.length > 0) {
+          await targetDb.knownConcepts.bulkDelete(pruned.prunedIds);
+          knownChangedLocally = true;
+          knownNeedsUpload = true;
+        }
+        if (mergeResult.changedFromRemote || dirtyKnownSnapshot) {
+          knownNeedsUpload = true;
+        }
 
-    const prunedKnown = pruneExpiredKnownTombstones(mergedKnownMap, nowMs);
-    if (prunedKnown.prunedIds.length > 0) {
-      await targetDb.knownConcepts.bulkDelete(prunedKnown.prunedIds);
-      knownChangedLocally = true;
-      knownNeedsUpload = true;
+        knownKeptMap = pruned.kept;
+        knownFingerprint = buildKnownFingerprint(pruned.kept);
+      });
+    } else {
+      await targetDb.transaction("rw", targetDb.knownConcepts, async () => {
+        const latestLocalMap = toKnownRecord(await targetDb.knownConcepts.toArray());
+        const pruned = pruneExpiredKnownTombstones(latestLocalMap, nowMs);
+        if (pruned.prunedIds.length > 0) {
+          await targetDb.knownConcepts.bulkDelete(pruned.prunedIds);
+          knownChangedLocally = true;
+          knownNeedsUpload = true;
+        }
+        if (dirtyKnownSnapshot) {
+          knownNeedsUpload = true;
+        }
+        knownKeptMap = pruned.kept;
+        knownFingerprint = buildKnownFingerprint(pruned.kept);
+      });
     }
 
     if (knownNeedsUpload) {
-      const payload = buildDriveKnownConceptsFile(prunedKnown.kept, nowIso);
+      const payload = buildDriveKnownConceptsFile(knownKeptMap, nowIso);
       const uploadedMeta = await uploadKnownConceptsFile({
         rootFolderId: rootFolder.id,
         existingFileId: knownRemoteFileId,
@@ -345,10 +364,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions = {}) {
     }
 
     const latestKnownRows = await targetDb.knownConcepts.toArray();
-    const knownMutatedMidFlight = hasKnownChangedSinceSnapshot(
-      latestKnownRows,
-      knownChangedLocally ? buildKnownFingerprint(prunedKnown.kept) : knownFingerprint,
-    );
+    const knownMutatedMidFlight = hasKnownChangedSinceSnapshot(latestKnownRows, knownFingerprint);
 
     if (knownChangedLocally) {
       await useKnownStore.getState().hydrate(targetDb);
@@ -416,13 +432,29 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions = {}) {
           if (localGraph.deletedAt != null) {
             const expired = isExpiredTombstone(localGraph.deletedAt, nowMs);
             if (expired) {
-              await targetDb.graphs.delete(graphId);
-              deletedGraphIdsForStore.push(graphId);
+              const deleted = await targetDb.transaction("rw", targetDb.graphs, async () => {
+                const latest = await targetDb.graphs.get(graphId);
+                if (!latest || latest.updatedAt !== localGraph.updatedAt) {
+                  return false;
+                }
+                await targetDb.graphs.delete(graphId);
+                return true;
+              });
+              if (deleted) {
+                deletedGraphIdsForStore.push(graphId);
+                delete nextGraphFileMap[graphId];
+                delete nextRemoteModifiedTimeMap[graphId];
+                if (isDirty) {
+                  await clearGraphIfUnchanged(graphId, null);
+                }
+              }
+              return;
             }
+
             delete nextGraphFileMap[graphId];
             delete nextRemoteModifiedTimeMap[graphId];
             if (isDirty) {
-              await clearGraphIfUnchanged(graphId, expired ? null : localGraph.updatedAt);
+              await clearGraphIfUnchanged(graphId, localGraph.updatedAt);
             }
             return;
           }
@@ -462,37 +494,77 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions = {}) {
         }
         const remoteGraph = parsedRemote.data;
 
-        if (localGraph === null) {
-          if (isExpiredTombstone(remoteGraph.deletedAt, nowMs)) {
-            try {
-              await driveClient.trashFile(fileMeta.id);
-            } catch (error) {
-              if (!(error instanceof DriveApiError && error.code === "not_found")) {
-                throw error;
-              }
-            }
-            delete nextGraphFileMap[graphId];
-            delete nextRemoteModifiedTimeMap[graphId];
-            return;
-          }
+        // 通信中のローカル編集を上書きしないよう、download 完了後にトランザクション内で再取得・マージする
+        type GraphMergeOutcome =
+          | { kind: "remote_expired_only" }
+          | { kind: "remote_inserted"; graph: PriorGraph }
+          | { kind: "gc_both" }
+          | { kind: "remote_won"; graph: PriorGraph }
+          | { kind: "local_won"; graph: PriorGraph }
+          | { kind: "equal"; expectedUpdatedAt: string };
 
-          await targetDb.graphs.put(remoteGraph);
+        const outcome = await targetDb.transaction(
+          "rw",
+          targetDb.graphs,
+          async (): Promise<GraphMergeOutcome> => {
+            const latestLocal = (await targetDb.graphs.get(graphId)) ?? null;
+            if (latestLocal === null) {
+              if (isExpiredTombstone(remoteGraph.deletedAt, nowMs)) {
+                return { kind: "remote_expired_only" };
+              }
+              await targetDb.graphs.put(remoteGraph);
+              return { kind: "remote_inserted", graph: remoteGraph };
+            }
+
+            const mergeResult = mergePriorGraphRecord(latestLocal, remoteGraph);
+            const merged = mergeResult.merged;
+
+            if (isExpiredTombstone(merged.deletedAt, nowMs)) {
+              await targetDb.graphs.delete(graphId);
+              return { kind: "gc_both" };
+            }
+
+            if (mergeResult.winner === "remote") {
+              await targetDb.graphs.put(merged);
+              return { kind: "remote_won", graph: merged };
+            }
+
+            if (mergeResult.winner === "local") {
+              return { kind: "local_won", graph: merged };
+            }
+
+            return { kind: "equal", expectedUpdatedAt: latestLocal.updatedAt };
+          },
+        );
+
+        if (outcome.kind === "remote_expired_only") {
+          try {
+            await driveClient.trashFile(fileMeta.id);
+          } catch (error) {
+            if (!(error instanceof DriveApiError && error.code === "not_found")) {
+              throw error;
+            }
+          }
+          delete nextGraphFileMap[graphId];
+          delete nextRemoteModifiedTimeMap[graphId];
+          return;
+        }
+
+        if (outcome.kind === "remote_inserted") {
           nextGraphFileMap[graphId] = fileMeta.id;
           if (fileMeta.modifiedTime) {
             nextRemoteModifiedTimeMap[graphId] = fileMeta.modifiedTime;
           }
-          if (remoteGraph.deletedAt == null) {
-            upsertedGraphsForStore.push(remoteGraph);
+          if (outcome.graph.deletedAt == null) {
+            upsertedGraphsForStore.push(outcome.graph);
+          }
+          if (isDirty) {
+            await clearGraphIfUnchanged(graphId, outcome.graph.updatedAt);
           }
           return;
         }
 
-        const mergeResult = mergePriorGraphRecord(localGraph, remoteGraph);
-        const merged = mergeResult.merged;
-
-        // 双方の統合結果が期限切れ tombstone なら安全にローカル削除＋Drive trash
-        if (isExpiredTombstone(merged.deletedAt, nowMs)) {
-          await targetDb.graphs.delete(graphId);
+        if (outcome.kind === "gc_both") {
           deletedGraphIdsForStore.push(graphId);
           try {
             await driveClient.trashFile(fileMeta.id);
@@ -509,31 +581,31 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions = {}) {
           return;
         }
 
-        if (mergeResult.winner === "remote") {
-          await targetDb.graphs.put(merged);
+        if (outcome.kind === "remote_won") {
           nextGraphFileMap[graphId] = fileMeta.id;
           if (fileMeta.modifiedTime) {
             nextRemoteModifiedTimeMap[graphId] = fileMeta.modifiedTime;
           }
-          upsertedGraphsForStore.push(merged);
+          upsertedGraphsForStore.push(outcome.graph);
           if (isDirty) {
-            await clearGraphIfUnchanged(graphId, localGraph.updatedAt);
+            // DB には merged.updatedAt を保存済みのため、同一時刻と照合して不要な再同期を防ぐ
+            await clearGraphIfUnchanged(graphId, outcome.graph.updatedAt);
           }
           return;
         }
 
-        if (mergeResult.winner === "local") {
+        if (outcome.kind === "local_won") {
           const uploaded = await uploadGraphFile({
             graphsFolderId: graphsFolder.id,
             existingFileId: fileMeta.id,
-            graph: merged,
+            graph: outcome.graph,
           });
           nextGraphFileMap[graphId] = uploaded.id;
           if (uploaded.modifiedTime) {
             nextRemoteModifiedTimeMap[graphId] = uploaded.modifiedTime;
           }
           if (isDirty) {
-            await clearGraphIfUnchanged(graphId, localGraph.updatedAt);
+            await clearGraphIfUnchanged(graphId, outcome.graph.updatedAt);
           }
           return;
         }
@@ -544,17 +616,19 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions = {}) {
           nextRemoteModifiedTimeMap[graphId] = fileMeta.modifiedTime;
         }
         if (isDirty) {
-          await clearGraphIfUnchanged(graphId, localGraph.updatedAt);
+          await clearGraphIfUnchanged(graphId, outcome.expectedUpdatedAt);
         }
       },
     );
 
+    let activeRecomputed = false;
     if (upsertedGraphsForStore.length > 0 || deletedGraphIdsForStore.length > 0) {
-      await useGraphStore.getState().applyRemoteGraphChanges({
+      activeRecomputed = await useGraphStore.getState().applyRemoteGraphChanges({
         upserted: upsertedGraphsForStore,
         deletedIds: deletedGraphIdsForStore,
       });
-    } else if (knownChangedLocally) {
+    }
+    if (knownChangedLocally && !activeRecomputed) {
       await useGraphStore.getState().recomputeStudyPlanAndLayout();
     }
 
@@ -650,6 +724,19 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions = {}) {
   async function disconnect(): Promise<void> {
     clearDebounce();
     await authClient.signOut();
+    // 明示的な連携解除後のリロードで auth_required に戻らないよう、ローカルデータは保持したまま連携メタデータのみリセットする
+    await useSyncStore.getState().updateSyncMetadata(
+      {
+        lastSyncAt: null,
+        driveFolderId: null,
+        graphsFolderId: null,
+        knownFileId: null,
+        knownRemoteModifiedTime: null,
+        graphFileMap: {},
+        remoteModifiedTimeMap: {},
+      },
+      targetDb,
+    );
     useSyncStore.getState().setSignedIn(false);
     lastObservedDirtySignature = "";
   }

@@ -173,7 +173,7 @@ export function TopHeader({ showDevTools = import.meta.env.DEV, onAnnounce }: To
         <button
           type="button"
           onClick={() => {
-            if (syncStatus === "disconnected" || (isAuthRequired && !isSignedIn)) {
+            if (!isSignedIn) {
               void connectSync();
               return;
             }

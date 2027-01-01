@@ -555,4 +555,206 @@ describe("driveSyncEngine", () => {
     expect(useGraphStore.getState().graphs.some((g) => g.id === otherId)).toBe(true);
     expect(useGraphStore.temporal.getState().pastStates.length).toBeGreaterThan(0);
   });
+
+  it("remote 勝利時に dirtyGraphIds がクリアされ、download 中のローカル編集も上書きせずマージされる", async () => {
+    const drive = createInMemoryDrive();
+    const gRemoteWinId = "44444444-4444-4444-8444-444444444444";
+    const gRaceId = "55555555-5555-4555-8555-555555555555";
+
+    const root = await drive.client.findOrCreateRootFolder();
+    const graphsFolder = await drive.client.findOrCreateGraphsFolder(root.id);
+    const remoteWinFile = await drive.client.createJsonFile({
+      parentId: graphsFolder.id,
+      name: `${gRemoteWinId}.json`,
+      kind: "graph",
+      graphId: gRemoteWinId,
+      data: makeGraph(gRemoteWinId, {
+        title: "リモート最新",
+        updatedAt: "2026-12-30T12:00:00.000Z",
+      }),
+    });
+    const raceFile = await drive.client.createJsonFile({
+      parentId: graphsFolder.id,
+      name: `${gRaceId}.json`,
+      kind: "graph",
+      graphId: gRaceId,
+      data: makeGraph(gRaceId, {
+        title: "リモート中間",
+        updatedAt: "2026-12-30T11:00:00.000Z",
+      }),
+    });
+
+    await dbA.graphs.bulkPut([
+      makeGraph(gRemoteWinId, {
+        title: "ローカル旧版",
+        updatedAt: "2026-12-30T10:00:00.000Z",
+      }),
+      makeGraph(gRaceId, {
+        title: "ローカル初期",
+        updatedAt: "2026-12-30T10:00:00.000Z",
+      }),
+    ]);
+    await dbA.syncState.put({
+      key: SYNC_STATE_SINGLETON_KEY,
+      lastSyncAt: "2026-12-30T09:00:00.000Z",
+      driveFolderId: root.id,
+      graphsFolderId: graphsFolder.id,
+      knownFileId: null,
+      knownRemoteModifiedTime: null,
+      graphFileMap: { [gRemoteWinId]: remoteWinFile.id, [gRaceId]: raceFile.id },
+      remoteModifiedTimeMap: { [gRemoteWinId]: "old-1", [gRaceId]: "old-2" },
+      dirtyKnown: false,
+      dirtyGraphIds: [gRemoteWinId, gRaceId],
+    });
+    await useSyncStore.getState().hydrate(dbA);
+
+    // gRaceId のダウンロード中にローカルでさらに新しい編集を書き込む
+    const originalDownload = drive.client.downloadJsonFile.bind(drive.client);
+    drive.client.downloadJsonFile = async (fileId: string) => {
+      const result = await originalDownload(fileId);
+      if (fileId === raceFile.id) {
+        await dbA.graphs.put(
+          makeGraph(gRaceId, {
+            title: "ダウンロード中ローカル最新",
+            updatedAt: "2026-12-30T15:00:00.000Z",
+          }),
+        );
+      }
+      return result;
+    };
+
+    const engine = createDriveSyncEngine({
+      targetDb: dbA,
+      authClient: createMockAuth(),
+      driveClient: drive.client,
+    });
+    await engine.syncNow({ interactive: true });
+
+    // remote 勝利した gRemoteWinId は dirtyGraphIds から確実にクリアされる
+    expect(useSyncStore.getState().dirtyGraphIds).not.toContain(gRemoteWinId);
+    expect((await dbA.graphs.get(gRemoteWinId))?.title).toBe("リモート最新");
+
+    // ダウンロード中に編集された gRaceId は巻き戻らず Drive へも反映される
+    expect((await dbA.graphs.get(gRaceId))?.title).toBe("ダウンロード中ローカル最新");
+    expect((drive.files.get(raceFile.id)?.data as PriorGraph | undefined)?.title).toBe(
+      "ダウンロード中ローカル最新",
+    );
+  });
+
+  it("known 更新と閲覧中以外の別マップ更新が同時発生しても閲覧中マップの studyPlan が再計算される", async () => {
+    const drive = createInMemoryDrive();
+    const activeId = "66666666-6666-4666-8666-666666666666";
+    const otherId = "77777777-7777-4777-8777-777777777777";
+
+    const activeGraph = makeGraph(activeId, {
+      title: "閲覧中",
+      targetNodeId: "wd:Q82571",
+      nodes: [
+        {
+          id: "wd:Q82571",
+          label: "目標概念",
+          summary: "目標",
+          whyNeeded: "目標",
+          expanded: false,
+          isTarget: true,
+        },
+        {
+          id: "wd:Q100",
+          label: "前提概念",
+          summary: "前提",
+          whyNeeded: "必要",
+          expanded: false,
+          isTarget: false,
+        },
+      ],
+      edges: [
+        {
+          id: "wd:Q100->wd:Q82571",
+          source: "wd:Q100",
+          target: "wd:Q82571",
+          weight: 0.8,
+          evidence: "refd",
+        },
+      ],
+    });
+    await dbA.graphs.put(activeGraph);
+    await useKnownStore.getState().hydrate(dbA);
+    await useGraphStore.getState().hydrate(dbA);
+    expect(useGraphStore.getState().studyPlan?.nodeStatuses.get("wd:Q100")).toBe("unlearned");
+
+    const root = await drive.client.findOrCreateRootFolder();
+    const graphsFolder = await drive.client.findOrCreateGraphsFolder(root.id);
+    await drive.client.createJsonFile({
+      parentId: root.id,
+      name: "known_concepts.json",
+      kind: "known_concepts",
+      data: {
+        schemaVersion: SCHEMA_VERSION,
+        updatedAt: "2026-12-30T12:00:00.000Z",
+        items: {
+          "wd:Q100": makeKnown("wd:Q100", { label: "前提概念" }),
+        },
+      },
+    });
+    await drive.client.createJsonFile({
+      parentId: graphsFolder.id,
+      name: `${otherId}.json`,
+      kind: "graph",
+      graphId: otherId,
+      data: makeGraph(otherId, { title: "別マップ更新" }),
+    });
+
+    const engine = createDriveSyncEngine({
+      targetDb: dbA,
+      authClient: createMockAuth(),
+      driveClient: drive.client,
+    });
+    await engine.syncNow({ interactive: true });
+
+    expect(useGraphStore.getState().activeGraphId).toBe(activeId);
+    expect(useGraphStore.getState().graphs.some((g) => g.id === otherId)).toBe(true);
+    expect(useGraphStore.getState().studyPlan?.nodeStatuses.get("wd:Q100")).toBe("known");
+  });
+
+  it("明示的な連携解除後は syncState の連携メタデータがリセットされ、再起動時も auth_required にならない", async () => {
+    const drive = createInMemoryDrive();
+    const graphId = "88888888-8888-4888-8888-888888888888";
+    await dbA.graphs.put(makeGraph(graphId, { title: "ローカル保持マップ" }));
+    await dbA.knownConcepts.put(makeKnown("wd:Q1", { label: "線形代数" }));
+
+    const auth = createMockAuth("valid-token");
+    const engine = createDriveSyncEngine({
+      targetDb: dbA,
+      authClient: auth,
+      driveClient: drive.client,
+    });
+    engine.start();
+    await engine.syncNow({ interactive: true });
+    expect(useSyncStore.getState().lastSyncAt).not.toBeNull();
+
+    await engine.disconnect();
+    engine.dispose();
+
+    // ローカルデータは保持し、連携メタデータはクリアされている
+    expect((await dbA.graphs.get(graphId))?.title).toBe("ローカル保持マップ");
+    expect((await dbA.knownConcepts.get("wd:Q1"))?.label).toBe("線形代数");
+    const stored = await dbA.syncState.get(SYNC_STATE_SINGLETON_KEY);
+    expect(stored?.lastSyncAt).toBeNull();
+    expect(stored?.driveFolderId).toBeNull();
+    expect(stored?.graphFileMap).toEqual({});
+    expect(stored?.remoteModifiedTimeMap).toEqual({});
+
+    // リロード相当の再起動でも auth_required ではなく disconnected を維持する
+    useSyncStore.getState().reset();
+    await useSyncStore.getState().hydrate(dbA);
+    const restarted = createDriveSyncEngine({
+      targetDb: dbA,
+      authClient: createMockAuth(null),
+      driveClient: drive.client,
+    });
+    restarted.start();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(useSyncStore.getState().status).toBe("disconnected");
+    restarted.dispose();
+  });
 });

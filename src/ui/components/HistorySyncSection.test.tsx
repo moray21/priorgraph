@@ -78,4 +78,27 @@ describe("HistorySyncSection", () => {
     fireEvent.click(disconnectBtn);
     expect(disconnectSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("未サインイン時の error 状態で再試行を押すと triggerSync ではなく connectSync を呼ぶ", () => {
+    const syncHandler = vi.fn(async () => {});
+    const connectSpy = vi.fn(async () => {});
+    registerSyncHandler(syncHandler);
+    registerSyncAuthHandlers({
+      connect: connectSpy,
+      disconnect: vi.fn(async () => {}),
+    });
+
+    useSyncStore.setState({
+      isSignedIn: false,
+      status: "error",
+      errorMessage: "スクリプトの読み込みに失敗しました",
+    });
+
+    render(<HistorySyncSection />);
+    const retryButton = screen.getByRole("button", { name: "Google Drive と同期する" });
+    expect(retryButton.textContent).toBe("再試行");
+    fireEvent.click(retryButton);
+    expect(connectSpy).toHaveBeenCalledTimes(1);
+    expect(syncHandler).not.toHaveBeenCalled();
+  });
 });

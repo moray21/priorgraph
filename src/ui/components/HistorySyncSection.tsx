@@ -77,7 +77,7 @@ export function HistorySyncSection() {
   const isSyncing = status === "syncing";
 
   const handlePrimaryAction = () => {
-    if (status === "disconnected" || (isAuthRequired && !isSignedIn)) {
+    if (!isSignedIn) {
       void connectSync();
       return;
     }

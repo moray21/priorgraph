@@ -94,7 +94,7 @@ export interface GraphStoreState {
   applyRemoteGraphChanges: (changes: {
     upserted: PriorGraph[];
     deletedIds: string[];
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   recomputeStudyPlanAndLayout: (
     knownIds?: ReadonlySet<CanonicalId>,
   ) => Promise<LayoutResult | null>;
@@ -703,9 +703,9 @@ export const useGraphStore = create<GraphStoreState>()(
       async applyRemoteGraphChanges(changes: {
         upserted: PriorGraph[];
         deletedIds: string[];
-      }): Promise<void> {
+      }): Promise<boolean> {
         if (changes.upserted.length === 0 && changes.deletedIds.length === 0) {
-          return;
+          return false;
         }
 
         const state = get();
@@ -745,7 +745,7 @@ export const useGraphStore = create<GraphStoreState>()(
           runWithoutTracking(() => {
             set({ graphs: nextGraphs });
           });
-          return;
+          return false;
         }
 
         if (activeGraphDeleted) {
@@ -761,7 +761,7 @@ export const useGraphStore = create<GraphStoreState>()(
           useGraphStore.temporal.getState().clear();
           useHistoryStore.getState().clearGraphEntries();
           await get().recomputeStudyPlanAndLayout();
-          return;
+          return true;
         }
 
         const nextActiveGraph =
@@ -774,6 +774,7 @@ export const useGraphStore = create<GraphStoreState>()(
           });
         });
         await get().recomputeStudyPlanAndLayout();
+        return true;
       },
 
       async recomputeStudyPlanAndLayout(

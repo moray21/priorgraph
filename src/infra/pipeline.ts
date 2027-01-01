@@ -1065,18 +1065,103 @@ async function buildArticleFromExtractedText(
     }
   }
 
+  // Wikipedia で解決できたシード概念は canonicalId を解決済み ID へ差し替えて重複を防ぐ
+  const pagesById = new Map<CanonicalId, WikipediaPageData>();
+  for (const page of pagesByLabel.values()) {
+    pagesById.set(resolvePageCanonicalId(page), page);
+  }
+
+  const dedupedSeeds = new Map<CanonicalId, (typeof seedConcepts)[number]>();
+  for (const concept of seedConcepts) {
+    const matchedPage = pagesByLabel.get(normalizeTextKey(concept.label));
+    const resolvedId = matchedPage ? resolvePageCanonicalId(matchedPage) : concept.canonicalId;
+    if (!dedupedSeeds.has(resolvedId)) {
+      dedupedSeeds.set(resolvedId, {
+        ...concept,
+        canonicalId: resolvedId,
+        label: matchedPage ? matchedPage.title : concept.label,
+      });
+    }
+  }
+  const resolvedSeedConcepts = Array.from(dedupedSeeds.values());
+
   deps.onProgress?.({ phase: "building", message: "記事の前提 DAG を構築中..." });
-  const dagResult = buildArticleSeedDag(seedConcepts, {
+  const dagResult = buildArticleSeedDag(resolvedSeedConcepts, {
     targetTitle: params.title,
     refdConcepts,
   });
 
-  // Wikipedia で解決できたノードへ要約・URL・QID を反映する
+  // RefD エッジ採用時は目標ノード（targetNodeId）へ到達できない孤立サブグラフを補完結線する
+  let edges = dagResult.edges;
+  if (refdConcepts && refdConcepts.length > 0) {
+    const outDegree = new Map<CanonicalId, number>();
+    const reverseAdj = new Map<CanonicalId, CanonicalId[]>();
+    for (const edge of edges) {
+      outDegree.set(edge.source, (outDegree.get(edge.source) ?? 0) + 1);
+      const list = reverseAdj.get(edge.target) ?? [];
+      list.push(edge.source);
+      reverseAdj.set(edge.target, list);
+    }
+
+    const fallbackEdges: PrerequisiteEdge[] = [];
+    const reachable = new Set<CanonicalId>([dagResult.targetNodeId]);
+    const markReachable = (startId: CanonicalId) => {
+      const queue: CanonicalId[] = [startId];
+      reachable.add(startId);
+      while (queue.length > 0) {
+        const current = queue.shift() as CanonicalId;
+        for (const prev of reverseAdj.get(current) ?? []) {
+          if (!reachable.has(prev)) {
+            reachable.add(prev);
+            queue.push(prev);
+          }
+        }
+      }
+    };
+    markReachable(dagResult.targetNodeId);
+
+    const existingEdgeIds = new Set(edges.map((edge) => edge.id));
+    const connectToTarget = (sourceId: CanonicalId) => {
+      if (sourceId === dagResult.targetNodeId || reachable.has(sourceId)) {
+        return;
+      }
+      const edgeId = `${sourceId}->${dagResult.targetNodeId}`;
+      if (!existingEdgeIds.has(edgeId)) {
+        existingEdgeIds.add(edgeId);
+        fallbackEdges.push({
+          id: edgeId,
+          source: sourceId,
+          target: dagResult.targetNodeId,
+          weight: 0.2,
+          evidence: "toc_order",
+          reason: "本文からの抽出概念（目標へ接続）",
+        });
+      }
+      markReachable(sourceId);
+    };
+
+    // まず出次数 0 の末端ノードを目標へ接続して冗長エッジを抑え、残り未到達ノードも補完する
+    for (const node of dagResult.nodes) {
+      if (!node.isTarget && (outDegree.get(node.id) ?? 0) === 0) {
+        connectToTarget(node.id);
+      }
+    }
+    for (const node of dagResult.nodes) {
+      if (!node.isTarget && !reachable.has(node.id)) {
+        connectToTarget(node.id);
+      }
+    }
+    if (fallbackEdges.length > 0) {
+      edges = [...edges, ...fallbackEdges];
+    }
+  }
+
+  // Wikipedia で解決できたノードへ要約・URL を反映する
   const enrichedNodes = dagResult.nodes.map((node) => {
     if (node.isTarget) {
       return { ...node, expanded: true };
     }
-    const matchedPage = pagesByLabel.get(normalizeTextKey(node.label));
+    const matchedPage = pagesById.get(node.id) ?? pagesByLabel.get(normalizeTextKey(node.label));
     if (!matchedPage) {
       return { ...node, expanded: false };
     }
@@ -1095,7 +1180,7 @@ async function buildArticleFromExtractedText(
     sourceMeta: params.sourceMeta,
     targetNodeId: dagResult.targetNodeId,
     nodes: enrichedNodes,
-    edges: dagResult.edges,
+    edges,
   });
 
   return { graphInput, warnings, promotions };

@@ -405,6 +405,71 @@ describe("buildArticleMapPipeline / buildBookMapPipeline", () => {
     expect(result.warnings.some((w) => w.includes("論文モード"))).toBe(true);
   });
 
+  it("記事モードで resolveWikipedia: true のとき概念ノードが重複せず全ノードが targetNodeId へ到達できる", async () => {
+    const wikiClient = makeWikiClient({
+      線形代数: makeWikiPage({
+        title: "線形代数",
+        wikidataQid: "Q82571",
+        canonicalId: "wd:Q82571",
+        leadLinks: [],
+        bodyLinks: [],
+      }),
+      固有値分解: makeWikiPage({
+        title: "固有値分解",
+        wikidataQid: "Q190524",
+        canonicalId: "wd:Q190524",
+        leadLinks: ["線形代数"],
+        bodyLinks: ["線形代数"],
+      }),
+    });
+
+    const result = await buildArticleMapPipeline(
+      {
+        inputKind: "text",
+        title: "線形代数入門記事",
+        text: "線形代数と固有値分解と独自概念の解説。固有値分解は線形代数の応用である。独自概念も頻出する。",
+        resolveWikipedia: true,
+        lang: "ja",
+      },
+      { createWikipediaClient: () => wikiClient },
+    );
+
+    const nodes = result.graphInput.nodes;
+    const labels = nodes.map((node) => node.label);
+    // Wikipedia 照合に成功した概念が custom: と wd:Q... で重複していないこと
+    expect(labels.filter((label) => label === "線形代数")).toHaveLength(1);
+    expect(labels.filter((label) => label === "固有値分解")).toHaveLength(1);
+    expect(nodes.some((node) => node.id === "wd:Q82571")).toBe(true);
+    expect(nodes.some((node) => node.id === "wd:Q190524")).toBe(true);
+    expect(nodes.some((node) => node.id === "custom:線形代数")).toBe(false);
+    expect(nodes.some((node) => node.id === "custom:固有値分解")).toBe(false);
+
+    // 目標ノードへ向かう逆方向 BFS ですべての非目標ノードが到達可能であること
+    const reverseAdj = new Map<CanonicalId, CanonicalId[]>();
+    for (const edge of result.graphInput.edges) {
+      const list = reverseAdj.get(edge.target) ?? [];
+      list.push(edge.source);
+      reverseAdj.set(edge.target, list);
+    }
+    const reachable = new Set<CanonicalId>([result.graphInput.targetNodeId]);
+    const queue: CanonicalId[] = [result.graphInput.targetNodeId];
+    while (queue.length > 0) {
+      const current = queue.shift() as CanonicalId;
+      for (const prev of reverseAdj.get(current) ?? []) {
+        if (!reachable.has(prev)) {
+          reachable.add(prev);
+          queue.push(prev);
+        }
+      }
+    }
+    for (const node of nodes) {
+      expect(reachable.has(node.id)).toBe(true);
+    }
+    expect(
+      result.promotions.some((p) => p.oldId === "custom:線形代数" && p.newId === "wd:Q82571"),
+    ).toBe(true);
+  });
+
   it("書籍モードで Wikipedia 照合オフ時は外部リクエスト 0 回で DAG を生成する", async () => {
     const createWiki = vi.fn(() => makeWikiClient({}));
     const result = await buildBookMapPipeline(

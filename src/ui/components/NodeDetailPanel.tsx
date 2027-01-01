@@ -154,6 +154,7 @@ export function NodeDetailPanel({
   const selectNode = useUiStore((state) => state.selectNode);
 
   const activeGraph = useGraphStore((state) => state.activeGraph);
+  const activeGraphId = activeGraph?.id ?? null;
   const studyPlan = useGraphStore((state) => state.studyPlan);
   const mergeExpandedSubgraph = useGraphStore((state) => state.mergeExpandedSubgraph);
 
@@ -193,14 +194,20 @@ export function NodeDetailPanel({
     }
   }, [selectedNodeId]);
 
+  // マップ切替またはアンマウント時に進行中の遅延展開リクエストを中断する
+  useEffect(() => {
+    return () => {
+      expandAbortRef.current?.abort();
+      expandAbortRef.current = null;
+    };
+  }, [activeGraphId]);
+
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
       copyRequestSeqRef.current += 1;
       clearCopyTimer();
-      expandAbortRef.current?.abort();
-      expandAbortRef.current = null;
     };
   }, []);
 
@@ -368,6 +375,8 @@ export function NodeDetailPanel({
       } catch (error) {
         if (
           controller.signal.aborted ||
+          !isMountedRef.current ||
+          useGraphStore.getState().activeGraphId !== targetGraphId ||
           (error instanceof DOMException && error.name === "AbortError") ||
           (error instanceof Error && error.name === "AbortError")
         ) {
@@ -485,7 +494,7 @@ export function NodeDetailPanel({
                 {!selectedNode.expanded && (
                   <button
                     type="button"
-                    disabled={expandingTarget !== null}
+                    disabled={activeGraph !== null && expandingTarget?.graphId === activeGraph.id}
                     onClick={handleExpandNode}
                     className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-indigo-300 bg-indigo-50 px-2.5 text-xs font-medium text-indigo-900 transition-colors hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60"
                   >

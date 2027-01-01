@@ -352,16 +352,25 @@ export function NewMapModal({ onAnnounce, pipelineDeps, openAlexStorage }: NewMa
     setIsGenerating(true);
     setProgress({ phase: "detecting", message: "入力内容を確認中..." });
 
+    const isActiveRequest = () =>
+      abortControllerRef.current === controller && !controller.signal.aborted;
+
     const deps: PipelineDependencies = {
       ...pipelineDeps,
       signal: controller.signal,
       openAlexApiKey:
         pipelineDeps?.openAlexApiKey ?? (savedApiKey.length > 0 ? savedApiKey : undefined),
       onProgress: (info) => {
+        if (!isActiveRequest()) {
+          return;
+        }
         setProgress(info);
         pipelineDeps?.onProgress?.(info);
       },
       onRateLimitInfo: (info) => {
+        if (!isActiveRequest()) {
+          return;
+        }
         setRateLimitInfo(info);
         pipelineDeps?.onRateLimitInfo?.(info);
       },
@@ -382,6 +391,9 @@ export function NewMapModal({ onAnnounce, pipelineDeps, openAlexStorage }: NewMa
         const pdfPayload = pdfFile
           ? { name: pdfFile.name, data: await pdfFile.arrayBuffer() }
           : undefined;
+        if (!isActiveRequest()) {
+          return;
+        }
         result = await buildPaperMapPipeline(
           {
             identifier: paperIdentifier,
@@ -414,7 +426,7 @@ export function NewMapModal({ onAnnounce, pipelineDeps, openAlexStorage }: NewMa
         );
       }
 
-      if (controller.signal.aborted) {
+      if (!isActiveRequest()) {
         return;
       }
 
@@ -423,7 +435,14 @@ export function NewMapModal({ onAnnounce, pipelineDeps, openAlexStorage }: NewMa
       }
 
       await applyCanonicalPromotions(result.promotions);
+      if (!isActiveRequest()) {
+        return;
+      }
+
       const created = await createGraph(result.graphInput);
+      if (!isActiveRequest()) {
+        return;
+      }
 
       setIsGenerating(false);
       setProgress(null);
@@ -444,7 +463,7 @@ export function NewMapModal({ onAnnounce, pipelineDeps, openAlexStorage }: NewMa
         });
       }
     } catch (error) {
-      if (isAbortError(error) || controller.signal.aborted) {
+      if (isAbortError(error) || !isActiveRequest()) {
         return;
       }
       if (error instanceof PipelineError) {
@@ -465,9 +484,9 @@ export function NewMapModal({ onAnnounce, pipelineDeps, openAlexStorage }: NewMa
     } finally {
       if (abortControllerRef.current === controller) {
         abortControllerRef.current = null;
+        setIsGenerating(false);
+        setProgress(null);
       }
-      setIsGenerating(false);
-      setProgress(null);
     }
   };
 

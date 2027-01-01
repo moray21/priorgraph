@@ -184,4 +184,79 @@ describe("NodeDetailPanel lazy expansion", () => {
         ?.expanded,
     ).toBe(true);
   });
+
+  it("遅延展開中に別マップへ切り替えると中断され、切替先ボタン有効維持・古いエラートースト抑止となる", async () => {
+    await seedGraphWithUnexpandedLeaf();
+    const mapB = await useGraphStore.getState().createGraph(
+      {
+        title: "切替先マップ",
+        mode: "concept",
+        sourceMeta: { inputType: "keyword", rawInput: "B" },
+        targetNodeId: "wd:Q2" as CanonicalId,
+        nodes: [
+          {
+            id: "wd:Q2" as CanonicalId,
+            label: "B目標",
+            summary: "s",
+            whyNeeded: "w",
+            expanded: true,
+            isTarget: true,
+          },
+          {
+            id: "custom:b_leaf" as CanonicalId,
+            label: "B末端",
+            summary: "s",
+            whyNeeded: "w",
+            expanded: false,
+            isTarget: false,
+          },
+        ],
+        edges: [
+          {
+            id: "custom:b_leaf->wd:Q2",
+            source: "custom:b_leaf" as CanonicalId,
+            target: "wd:Q2" as CanonicalId,
+            weight: 0.5,
+            evidence: "refd",
+          },
+        ],
+      },
+      { activate: false },
+    );
+
+    let capturedSignal: AbortSignal | undefined;
+    let rejectMapA: ((error: Error) => void) | undefined;
+    const expandMock = vi.fn(
+      (_graph, _nodeId, options?: { signal?: AbortSignal }): Promise<ExpandNodeResult> => {
+        capturedSignal = options?.signal;
+        return new Promise((_resolve, reject) => {
+          rejectMapA = reject;
+        });
+      },
+    );
+
+    useUiStore.getState().selectNode("wiki:ja:注意機構" as CanonicalId);
+    render(<NodeDetailPanel onClose={vi.fn()} expandNode={expandMock} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "さらに前提を展開" }));
+    expect(capturedSignal?.aborted).toBe(false);
+
+    // マップ B へ切替・未展開ノード選択
+    await useGraphStore.getState().selectGraph(mapB.id);
+    useUiStore.getState().selectNode("custom:b_leaf" as CanonicalId);
+
+    await waitFor(() => {
+      expect(capturedSignal?.aborted).toBe(true);
+    });
+    expect(screen.getByRole("button", { name: "さらに前提を展開" }).hasAttribute("disabled")).toBe(
+      false,
+    );
+
+    // マップ A の失敗が遅れて届いてもマップ B にエラートーストを出さない
+    rejectMapA?.(new PipelineError({ code: "network_error", message: "古いマップの失敗" }));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(useUiStore.getState().toast).toBeNull();
+  });
 });

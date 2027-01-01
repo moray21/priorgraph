@@ -293,4 +293,100 @@ describe("NewMapModal", () => {
     expect(alert.textContent).toContain("有効な DOI または arXiv ID");
     expect(useUiStore.getState().isNewMapModalOpen).toBe(true);
   });
+
+  it("キャンセル直後に再送信しても、1 回目の遅延終了が 2 回目のローディング状態を消さない", async () => {
+    const deferreds: Array<{
+      resolve: (value: Map<string, WikipediaPageData>) => void;
+    }> = [];
+    const wikiClient: WikipediaClient = {
+      async fetchPageMetas() {
+        return new Map();
+      },
+      async fetchPageLinks() {
+        return new Map();
+      },
+      fetchPages() {
+        return new Promise((resolve) => {
+          deferreds.push({ resolve });
+        });
+      },
+      async searchTitles() {
+        return [];
+      },
+    };
+
+    useUiStore.getState().openNewMapModal();
+    render(
+      <NewMapModal
+        openAlexStorage={createMemoryStorage()}
+        pipelineDeps={{ createWikipediaClient: () => wikiClient }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("概念キーワード"), { target: { value: "初回概念" } });
+    fireEvent.click(screen.getByRole("button", { name: "マップを作成" }));
+    expect(screen.getByRole("button", { name: "生成中..." }).hasAttribute("disabled")).toBe(true);
+    expect(deferreds).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+    expect(screen.getByRole("button", { name: "マップを作成" })).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("概念キーワード"), { target: { value: "再送概念" } });
+    fireEvent.click(screen.getByRole("button", { name: "マップを作成" }));
+    expect(deferreds).toHaveLength(2);
+
+    // 1 回目のリクエストが遅れて完了しても 2 回目のローディング表示が維持されること
+    await act(async () => {
+      deferreds[0]?.resolve(
+        new Map([
+          [
+            "初回概念",
+            {
+              status: "ok",
+              requestedTitle: "初回概念",
+              title: "初回概念",
+              lang: "ja",
+              wikidataQid: "Q1",
+              canonicalId: "wd:Q1",
+              summary: "old",
+              leadLinks: [],
+              bodyLinks: [],
+            },
+          ],
+        ]),
+      );
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("button", { name: "生成中..." }).hasAttribute("disabled")).toBe(true);
+    expect(useUiStore.getState().isNewMapModalOpen).toBe(true);
+
+    // 2 回目が完了したらマップが保存されてモーダルが閉じる
+    await act(async () => {
+      deferreds[1]?.resolve(
+        new Map([
+          [
+            "再送概念",
+            {
+              status: "ok",
+              requestedTitle: "再送概念",
+              title: "再送概念",
+              lang: "ja",
+              wikidataQid: "Q2",
+              canonicalId: "wd:Q2",
+              summary: "new",
+              leadLinks: [],
+              bodyLinks: [],
+            },
+          ],
+        ]),
+      );
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(useUiStore.getState().isNewMapModalOpen).toBe(false);
+    });
+    expect(useGraphStore.getState().activeGraph?.title).toBe("再送概念");
+  });
 });

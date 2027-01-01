@@ -147,6 +147,44 @@ describe("RightPanelDrawer", () => {
     expect(useSyncStore.getState().dirtyGraphIds).toEqual([]);
   });
 
+  it("履歴タブでインライン確認付きマップ削除（キャンセル・アクティブ切替・tombstone・全削除空状態）が動作する", async () => {
+    const onAnnounce = vi.fn();
+    useUiStore.getState().openHistoryPanel("graphs");
+    render(<RightPanelDrawer onAnnounce={onAnnounce} />);
+
+    // 削除ボタンで確認 UI が開き、キャンセルで閉じられる（削除されない）
+    fireEvent.click(screen.getByRole("button", { name: `削除: ${transformer.title}` }));
+    const confirmGroup = screen.getByRole("group", { name: `${transformer.title}の削除確認` });
+    fireEvent.click(within(confirmGroup).getByRole("button", { name: "キャンセル" }));
+    expect(screen.queryByRole("group", { name: `${transformer.title}の削除確認` })).toBeNull();
+    expect(useGraphStore.getState().graphs).toHaveLength(2);
+
+    // 再度削除 → 確定すると tombstone 保存・dirty 登録・残りマップへ自動切替・ライブリージョン通知
+    fireEvent.click(screen.getByRole("button", { name: `削除: ${transformer.title}` }));
+    const confirmAgain = screen.getByRole("group", { name: `${transformer.title}の削除確認` });
+    fireEvent.click(within(confirmAgain).getByRole("button", { name: "削除する" }));
+
+    await waitFor(() => {
+      expect(useGraphStore.getState().graphs).toHaveLength(1);
+      expect(useGraphStore.getState().activeGraphId).toBe(grover.id);
+      expect(useSyncStore.getState().dirtyGraphIds).toContain(transformer.id);
+      expect(onAnnounce).toHaveBeenCalledWith(`${transformer.title}を削除しました`);
+    });
+    const deletedRecord = await db.graphs.get(transformer.id);
+    expect(deletedRecord?.deletedAt).toBeTruthy();
+
+    // 最後の 1 件も削除すると空状態になり、tombstone が残るため再シードされない
+    fireEvent.click(screen.getByRole("button", { name: `削除: ${grover.title}` }));
+    fireEvent.click(screen.getByRole("button", { name: "削除する" }));
+
+    await waitFor(() => {
+      expect(useGraphStore.getState().graphs).toHaveLength(0);
+      expect(useGraphStore.getState().activeGraphId).toBeNull();
+      expect(screen.getByText("保存済みのマップはありません。")).toBeTruthy();
+    });
+    expect((await db.graphs.get(grover.id))?.deletedAt).toBeTruthy();
+  });
+
   it("既知辞書タブのキーボード切替・追加・詳細ジャンプ・未学習戻しが進捗バーとアクティブマップに即時反映される", async () => {
     const onAnnounce = vi.fn();
     useUiStore.getState().openHistoryPanel("graphs");

@@ -43,7 +43,7 @@ PriorGraph の画面構成・インタラクション・アクセシビリティ
   - モバイル幅（`768px` 未満）: 履歴パネルは**全幅フルハイトオーバーレイ**（`w-full`）、ノード詳細パネルは**ボトムシート**（`max-h-[85dvh]`・上端角丸・セーフエリア余白）＋バックドロップとして表示。
 - 開閉時のフォーカス管理: 閉状態から開く際にトリガー要素を記録してパネルへフォーカスし、`Esc` / 閉じるボタン等で閉じた際に元のトリガー要素へフォーカスを復帰する。
 - **過去履歴・既知辞書サイドバー**（`role="tablist"` / `role="tab"` / `role="tabpanel"`・roving `tabIndex`・`ArrowLeft` / `ArrowRight` / `Home` / `End` キー切替対応）:
-  - **保存済みマップタブ**: タイトル・モード・DOI・ノード名による NFKC 正規化検索、ピン留めセクション分離・切替（`updatedAt` 更新＆`dirtyGraphIds` 登録）、逆方向 BFS 枝刈りに連動するリアルタイム進捗バー・残りステップ数表示。閲覧切替（`selectGraph`）のみでは `updatedAt` を更新しない。
+  - **保存済みマップタブ**: タイトル・モード・DOI・ノード名による NFKC 正規化検索、ピン留めセクション分離・切替（`updatedAt` 更新＆`dirtyGraphIds` 登録）、誤操作防止インライン確認付きのマップ削除（論理削除 `deletedAt` tombstone 保存＆`dirtyGraphIds` 登録・アクティブマップ自動切替）、逆方向 BFS 枝刈りに連動するリアルタイム進捗バー・残りステップ数表示。閲覧切替（`selectGraph`）のみでは `updatedAt` を更新しない。
   - **既知辞書タブ**: ラベル・Canonical ID・別名検索、既存マップノード候補（`<datalist>`）付きの既知概念追加、マップ使用件数表示（`aliases` 旧 Canonical ID 含む）、アクティブマップ内ノードへの詳細ジャンプ、および未学習戻し。変更はアクティブマップ・全マップ進捗バーへ即時反映される。
   - **Google Drive 同期・再認証エリア**（`HistorySyncSection.tsx`）: ドロワー下部に常設し、`useSyncStore` の状態・`dirtyCount`・`lastSyncAt`・`errorMessage` と同期/接続/再認証アクションボタン（`auth_required` 時は「再認証する」強調表示）、連携中の「連携解除」ボタン、および `VITE_GOOGLE_CLIENT_ID` 未設定時のローカル保存案内を配置。GIS OAuth（`drive.file`）および Drive REST API v3 の双方向 LWW 差分同期エンジン（`src/infra/driveSyncEngine.ts`）に接続済み。
 - **ノード詳細パネル**:

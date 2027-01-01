@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookOpen, Pin, PinOff, Plus, Search, Undo2, X } from "lucide-react";
+import { ArrowUpRight, BookOpen, Pin, PinOff, Plus, Search, Trash2, Undo2, X } from "lucide-react";
 import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { PriorGraph } from "../../domain/schema";
 import { useGraphStore } from "../../store/graphStore";
@@ -28,102 +28,155 @@ const TAB_ORDER: readonly HistoryPanelTab[] = ["graphs", "known"];
 interface HistoryGraphRowProps {
   graph: PriorGraph;
   isActive: boolean;
+  isConfirmingDelete: boolean;
   progress: HistoryGraphProgress;
   onSelect: (graphId: string) => void;
   onTogglePin: (graph: PriorGraph) => void;
+  onRequestDelete: (graphId: string) => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: (graph: PriorGraph) => void;
 }
 
 function HistoryGraphRow({
   graph,
   isActive,
+  isConfirmingDelete,
   progress,
   onSelect,
   onTogglePin,
+  onRequestDelete,
+  onCancelDelete,
+  onConfirmDelete,
 }: HistoryGraphRowProps) {
   const modeMeta = GRAPH_MODE_META[graph.mode];
   const allMastered = progress.total > 0 && progress.remainingSteps === 0;
 
   return (
     <li
-      className={`flex items-start gap-1.5 rounded-lg border p-2 transition-colors ${
+      className={`space-y-2 rounded-lg border p-2 transition-colors ${
         isActive
           ? "border-indigo-300 bg-indigo-50/70"
           : "border-slate-200 bg-white hover:bg-slate-50/80"
       }`}
     >
-      <button
-        type="button"
-        onClick={() => onSelect(graph.id)}
-        aria-current={isActive ? "true" : undefined}
-        className={`flex min-w-0 flex-1 flex-col items-start gap-1.5 rounded-md p-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
-          isActive ? "text-indigo-950" : "text-slate-800"
-        }`}
-      >
-        <span className="line-clamp-2 w-full text-xs leading-snug font-semibold">
-          {graph.title}
-        </span>
-
-        <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
-          <span
-            className={`rounded-full border px-1.5 py-0.5 text-[10px] leading-none font-medium ${modeMeta.badgeClassName}`}
-          >
-            {modeMeta.label}
-          </span>
-          <span className="tabular-nums">{progress.total} ノード</span>
-          <span
-            className={`tabular-nums ${allMastered ? "font-medium text-emerald-700" : "text-slate-600"}`}
-          >
-            {allMastered ? "すべて習得済み" : `残り ${progress.remainingSteps} ステップ`}
-          </span>
-        </span>
-
-        <span className="flex w-full items-center justify-between text-[10px] text-slate-600 tabular-nums">
-          <span>
-            習得 {progress.masteredCount} / {progress.total}（{progress.masteredPercent}%）
-          </span>
-          {progress.pruned > 0 && (
-            <span className="text-slate-500">
-              既知 {progress.known}・枝刈り {progress.pruned}
-            </span>
-          )}
-        </span>
-
-        <span
-          role="progressbar"
-          aria-valuenow={progress.masteredPercent}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-label={`${graph.title}の学習進捗`}
-          data-graph-progress={graph.id}
-          className="block h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80"
+      <div className="flex items-start gap-1.5">
+        <button
+          type="button"
+          onClick={() => onSelect(graph.id)}
+          aria-current={isActive ? "true" : undefined}
+          className={`flex min-w-0 flex-1 flex-col items-start gap-1.5 rounded-md p-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
+            isActive ? "text-indigo-950" : "text-slate-800"
+          }`}
         >
-          <span
-            className={`block h-full rounded-full motion-safe:transition-[width] motion-safe:duration-200 ${
-              allMastered ? "bg-emerald-500" : "bg-indigo-600"
-            }`}
-            style={{ width: `${progress.masteredPercent}%` }}
-          />
-        </span>
-      </button>
+          <span className="line-clamp-2 w-full text-xs leading-snug font-semibold">
+            {graph.title}
+          </span>
 
-      <button
-        type="button"
-        aria-pressed={graph.pinned}
-        aria-label={graph.pinned ? `ピン留め解除: ${graph.title}` : `ピン留め: ${graph.title}`}
-        title={graph.pinned ? "ピン留めを解除" : "ピン留め"}
-        onClick={() => onTogglePin(graph)}
-        className={`inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
-          graph.pinned
-            ? "border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100"
-            : "border-transparent text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-        }`}
-      >
-        {graph.pinned ? (
-          <PinOff className="h-3.5 w-3.5" aria-hidden="true" />
-        ) : (
-          <Pin className="h-3.5 w-3.5" aria-hidden="true" />
-        )}
-      </button>
+          <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+            <span
+              className={`rounded-full border px-1.5 py-0.5 text-[10px] leading-none font-medium ${modeMeta.badgeClassName}`}
+            >
+              {modeMeta.label}
+            </span>
+            <span className="tabular-nums">{progress.total} ノード</span>
+            <span
+              className={`tabular-nums ${allMastered ? "font-medium text-emerald-700" : "text-slate-600"}`}
+            >
+              {allMastered ? "すべて習得済み" : `残り ${progress.remainingSteps} ステップ`}
+            </span>
+          </span>
+
+          <span className="flex w-full items-center justify-between text-[10px] text-slate-600 tabular-nums">
+            <span>
+              習得 {progress.masteredCount} / {progress.total}（{progress.masteredPercent}%）
+            </span>
+            {progress.pruned > 0 && (
+              <span className="text-slate-500">
+                既知 {progress.known}・枝刈り {progress.pruned}
+              </span>
+            )}
+          </span>
+
+          <span
+            role="progressbar"
+            aria-valuenow={progress.masteredPercent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label={`${graph.title}の学習進捗`}
+            data-graph-progress={graph.id}
+            className="block h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80"
+          >
+            <span
+              className={`block h-full rounded-full motion-safe:transition-[width] motion-safe:duration-200 ${
+                allMastered ? "bg-emerald-500" : "bg-indigo-600"
+              }`}
+              style={{ width: `${progress.masteredPercent}%` }}
+            />
+          </span>
+        </button>
+
+        <div className="flex shrink-0 flex-col gap-1">
+          <button
+            type="button"
+            aria-pressed={graph.pinned}
+            aria-label={graph.pinned ? `ピン留め解除: ${graph.title}` : `ピン留め: ${graph.title}`}
+            title={graph.pinned ? "ピン留めを解除" : "ピン留め"}
+            onClick={() => onTogglePin(graph)}
+            className={`inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
+              graph.pinned
+                ? "border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100"
+                : "border-transparent text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            }`}
+          >
+            {graph.pinned ? (
+              <PinOff className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Pin className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            aria-expanded={isConfirmingDelete}
+            aria-label={`削除: ${graph.title}`}
+            title="マップを削除"
+            onClick={() => (isConfirmingDelete ? onCancelDelete() : onRequestDelete(graph.id))}
+            className={`inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 ${
+              isConfirmingDelete
+                ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                : "border-transparent text-slate-400 hover:bg-rose-50 hover:text-rose-700"
+            }`}
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      {isConfirmingDelete && (
+        <div
+          role="group"
+          aria-label={`${graph.title}の削除確認`}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-rose-200 bg-rose-50/90 px-2.5 py-2 text-[11px] text-rose-950"
+        >
+          <span>このマップを削除しますか？</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onCancelDelete}
+              className="inline-flex min-h-7 items-center rounded-md border border-slate-300 bg-white px-2 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+            >
+              キャンセル
+            </button>
+            <button
+              type="button"
+              onClick={() => onConfirmDelete(graph)}
+              className="inline-flex min-h-7 items-center rounded-md bg-rose-600 px-2 text-[11px] font-semibold text-white transition-colors hover:bg-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600"
+            >
+              削除する
+            </button>
+          </div>
+        </div>
+      )}
     </li>
   );
 }
@@ -146,6 +199,7 @@ export function HistoryKnownPanel({ onClose, onAnnounce }: HistoryKnownPanelProp
   const activeGraph = useGraphStore((state) => state.activeGraph);
   const selectGraph = useGraphStore((state) => state.selectGraph);
   const togglePinGraph = useGraphStore((state) => state.togglePinGraph);
+  const deleteGraph = useGraphStore((state) => state.deleteGraph);
 
   const activeConcepts = useKnownStore((state) => state.activeConcepts);
   const knownIds = useKnownStore((state) => state.knownIds);
@@ -153,6 +207,7 @@ export function HistoryKnownPanel({ onClose, onAnnounce }: HistoryKnownPanelProp
   const markUnknown = useKnownStore((state) => state.markUnknown);
 
   const [newConceptInput, setNewConceptInput] = useState("");
+  const [pendingDeleteGraphId, setPendingDeleteGraphId] = useState<string | null>(null);
   const graphsTabRef = useRef<HTMLButtonElement>(null);
   const knownTabRef = useRef<HTMLButtonElement>(null);
 
@@ -233,6 +288,13 @@ export function HistoryKnownPanel({ onClose, onAnnounce }: HistoryKnownPanelProp
           ? `${updated.title}をピン留めしました`
           : `${updated.title}のピン留めを解除しました`,
       );
+    });
+  };
+
+  const handleConfirmDelete = (graph: PriorGraph) => {
+    setPendingDeleteGraphId(null);
+    void deleteGraph(graph.id).then(() => {
+      onAnnounce?.(`${graph.title}を削除しました`);
     });
   };
 
@@ -387,13 +449,18 @@ export function HistoryKnownPanel({ onClose, onAnnounce }: HistoryKnownPanelProp
                         key={graph.id}
                         graph={graph}
                         isActive={graph.id === activeGraphId}
+                        isConfirmingDelete={pendingDeleteGraphId === graph.id}
                         progress={
                           progressByGraphId.get(graph.id) ?? computeGraphProgress(graph, knownIds)
                         }
                         onSelect={(id) => {
+                          setPendingDeleteGraphId(null);
                           void selectGraph(id);
                         }}
                         onTogglePin={handleTogglePin}
+                        onRequestDelete={setPendingDeleteGraphId}
+                        onCancelDelete={() => setPendingDeleteGraphId(null)}
+                        onConfirmDelete={handleConfirmDelete}
                       />
                     ))}
                   </ul>
@@ -413,13 +480,18 @@ export function HistoryKnownPanel({ onClose, onAnnounce }: HistoryKnownPanelProp
                         key={graph.id}
                         graph={graph}
                         isActive={graph.id === activeGraphId}
+                        isConfirmingDelete={pendingDeleteGraphId === graph.id}
                         progress={
                           progressByGraphId.get(graph.id) ?? computeGraphProgress(graph, knownIds)
                         }
                         onSelect={(id) => {
+                          setPendingDeleteGraphId(null);
                           void selectGraph(id);
                         }}
                         onTogglePin={handleTogglePin}
+                        onRequestDelete={setPendingDeleteGraphId}
+                        onCancelDelete={() => setPendingDeleteGraphId(null)}
+                        onConfirmDelete={handleConfirmDelete}
                       />
                     ))}
                   </ul>
